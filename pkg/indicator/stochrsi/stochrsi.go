@@ -1,56 +1,64 @@
 package stochrsi
 
 import (
-	"github.com/markcheno/go-talib"
+	"github.com/sklinkert/at/pkg/indicator"
 	"github.com/sklinkert/at/pkg/ohlc"
-	"github.com/sklinkert/circularbuffer"
+	talib "ta-lib.github.io/go"
 )
 
 const ValueK = "StochRSI_VALUE_K"
 const ValueD = "StochRSI_VALUE_D"
 
+var core = talib.NewCore()
+
 type StochRSI struct {
-	cb           *circularbuffer.CircularBuffer
 	fastKPeriod  int
 	fastDPeriod  int
 	inTimePeriod int
+	lookback     int
+	closePrices  []float64 // only until the stream is open
+	stream       *talib.STOCHRSIStream
+	err          error
 }
 
 func New(fastKPeriod, fastDPeriod, size int) *StochRSI {
+	lookback, err := core.STOCHRSILookback(size, fastKPeriod, fastDPeriod, talib.MATypeSMA)
 	return &StochRSI{
-		cb:           circularbuffer.New(size*3, size*3),
-		inTimePeriod: size,
 		fastKPeriod:  fastKPeriod,
 		fastDPeriod:  fastDPeriod,
+		inTimePeriod: size,
+		lookback:     lookback,
+		err:          err,
 	}
 }
 
 func (v *StochRSI) Insert(o *ohlc.OHLC) {
-	if !o.Closed() {
+	if !o.Closed() || v.err != nil {
 		return
 	}
 
 	closePrice, _ := o.Close.Float64()
-	v.cb.Insert(closePrice)
+	if v.stream != nil {
+		_, _, v.err = v.stream.Update(closePrice)
+		return
+	}
+
+	v.closePrices = append(v.closePrices, closePrice)
+	if len(v.closePrices) > v.lookback {
+		v.stream, _, _, v.err = core.STOCHRSIOpen(v.closePrices, v.inTimePeriod, v.fastKPeriod, v.fastDPeriod, talib.MATypeSMA)
+		v.closePrices = nil
+	}
 }
 
 func (v *StochRSI) Value() (map[string]float64, error) {
-	var m = map[string]float64{}
-
-	closePrices, err := v.cb.GetAll()
-	if err != nil {
-		return nil, err
+	if v.err != nil {
+		return nil, v.err
 	}
-
-	k, d := talib.StochRsi(closePrices, v.inTimePeriod, v.fastKPeriod, v.fastDPeriod, talib.SMA)
-	if len(k) > 0 {
-		m[ValueK] = k[len(k)-1]
+	if v.stream == nil {
+		return nil, indicator.ErrNotEnoughData
 	}
-	if len(d) > 0 {
-		m[ValueD] = k[len(d)-1]
-	}
-
-	return m, err
+	k, d := v.stream.Value()
+	return map[string]float64{ValueK: k, ValueD: d}, nil
 }
 
 func (v *StochRSI) ValueResultKeys() []string {

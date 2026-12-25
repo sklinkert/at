@@ -49,9 +49,6 @@ github.com/jinzhu/now
 # github.com/lfritz/env v1.0.0
 ## explicit; go 1.12
 github.com/lfritz/env
-# github.com/markcheno/go-talib v0.0.0-20260617004048-4ff5e103edd9
-## explicit; go 1.23.2
-github.com/markcheno/go-talib
 # github.com/mattn/go-sqlite3 v1.14.48
 ## explicit; go 1.21
 github.com/mattn/go-sqlite3
@@ -112,3 +109,6 @@ gorm.io/gorm/logger
 gorm.io/gorm/migrator
 gorm.io/gorm/schema
 gorm.io/gorm/utils
+# ta-lib.github.io/go v0.8.4
+## explicit; go 1.22
+ta-lib.github.io/go

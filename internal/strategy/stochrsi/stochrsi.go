@@ -79,7 +79,8 @@ func (d *RSI) OnCandle(closedCandles []*ohlc.OHLC) (toOpen, toClose []broker.Ord
 	}
 	kValue := rsiValueMap[stochrsi.ValueK]
 	dValue := rsiValueMap[stochrsi.ValueD]
-	if dValue == 0 {
+	// D is a running average: with K at 0 it can be a rounding error away from 0.
+	if dValue < 1e-9 {
 		return
 	}
 	if kValue > upperThreshold && dValue > upperThreshold {

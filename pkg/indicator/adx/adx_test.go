@@ -48,3 +48,18 @@ func generateCandle(price float64) *ohlc.OHLC {
 	o.ForceClose()
 	return o
 }
+
+func TestADX_SmoothsOverAllCandles(t *testing.T) {
+	var adxIndicator = New(14)
+	for i := 0; i < 60; i++ {
+		adxIndicator.Insert(generateCandle(float64(100 + i)))
+	}
+	for i := 1; i <= 40; i++ {
+		adxIndicator.Insert(generateCandle(float64(159 - i%2)))
+	}
+
+	adxValue, err := adxIndicator.Value()
+	assert.NoError(t.Fatalf, err)
+	// Wilder's formula over the 100 candles. The last 28 alone give 3.79.
+	assert.EqualFloat64Tol(t, 19.460768212018372, adxValue[Value], 1e-9)
+}

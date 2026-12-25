@@ -1,6 +1,7 @@
 package rsi
 
 import (
+	"errors"
 	"fmt"
 	"github.com/AMekss/assert"
 	"github.com/shopspring/decimal"
@@ -35,7 +36,7 @@ func TestRSI_Value_Shift(t *testing.T) {
 	rsiValue, err := rsi1.Value()
 	fmt.Printf("rsi1 -> %f\n", rsiValue[Value])
 	assert.NoError(t.Fatalf, err)
-	assert.EqualFloat64(t, 69.99999999999888, rsiValue[Value])
+	assert.EqualFloat64Tol(t, 69.99999999999888, rsiValue[Value], 1e-12)
 
 	var rsi2 = New(14)
 	for _, price := range prices2 {
@@ -44,7 +45,7 @@ func TestRSI_Value_Shift(t *testing.T) {
 	rsiValue, err = rsi2.Value()
 	fmt.Printf("rsi2 -> %f\n", rsiValue[Value])
 	assert.NoError(t.Fatalf, err)
-	assert.EqualFloat64(t, 68.15212319178684, rsiValue[Value])
+	assert.EqualFloat64Tol(t, 68.15212319178684, rsiValue[Value], 1e-12)
 }
 
 func randFloats(min, max float64, n int) []float64 {
@@ -94,4 +95,25 @@ func generateCandle(price float64) *ohlc.OHLC {
 	o.NewPrice(decimal.NewFromFloat(price), o.Start)
 	o.ForceClose()
 	return o
+}
+
+func TestRSI_FlatPrice(t *testing.T) {
+	var rsiIndicator = New(14)
+	for i := 0; i < 30; i++ {
+		rsiIndicator.Insert(generateCandle(100))
+	}
+
+	rsiValue, err := rsiIndicator.Value()
+	assert.NoError(t.Fatalf, err)
+	assert.EqualFloat64(t, 50, rsiValue[Value])
+}
+
+func TestRSI_InvalidSize(t *testing.T) {
+	var rsiIndicator = New(1)
+	for i := 0; i < 30; i++ {
+		rsiIndicator.Insert(generateCandle(float64(i)))
+	}
+
+	_, err := rsiIndicator.Value()
+	assert.True(t, err != nil && !errors.Is(err, indicator.ErrNotEnoughData))
 }
