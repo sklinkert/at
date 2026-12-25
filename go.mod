@@ -10,7 +10,6 @@ require (
 	github.com/gorilla/websocket v1.5.3
 	github.com/jinzhu/copier v0.4.0
 	github.com/lfritz/env v1.0.0
-	github.com/markcheno/go-talib v0.0.0-20260617004048-4ff5e103edd9
 	github.com/piquette/finance-go v1.1.0
 	github.com/preichenberger/go-coinbasepro/v2 v2.1.0
 	github.com/shopspring/decimal v1.4.0
@@ -19,6 +18,7 @@ require (
 	gorm.io/driver/postgres v1.6.0
 	gorm.io/driver/sqlite v1.6.0
 	gorm.io/gorm v1.31.2
+	ta-lib.github.io/go v0.8.4
 )
 
 require (

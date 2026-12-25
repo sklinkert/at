@@ -1,72 +1,68 @@
 package stoch
 
 import (
-	"github.com/markcheno/go-talib"
+	"github.com/sklinkert/at/pkg/indicator"
 	"github.com/sklinkert/at/pkg/ohlc"
-	"github.com/sklinkert/circularbuffer"
+	talib "ta-lib.github.io/go"
 )
 
 const ValueK = "Stoch_VALUE_K"
 const ValueD = "Stoch_VALUE_D"
 
+var core = talib.NewCore()
+
 type Stoch struct {
-	closePrices *circularbuffer.CircularBuffer
-	highPrices  *circularbuffer.CircularBuffer
-	lowPrices   *circularbuffer.CircularBuffer
 	fastKPeriod int
 	fastDPeriod int
+	lookback    int
+	highPrices  []float64 // the prices are kept only until the stream is open
+	lowPrices   []float64
+	closePrices []float64
+	stream      *talib.STOCHFStream
+	err         error
 }
 
 func New(fastKPeriod, fastDPeriod int) *Stoch {
+	lookback, err := core.STOCHFLookback(fastKPeriod, fastDPeriod, talib.MATypeSMA)
 	return &Stoch{
-		closePrices: circularbuffer.New(1, fastKPeriod*fastDPeriod),
-		highPrices:  circularbuffer.New(1, fastKPeriod*fastDPeriod),
-		lowPrices:   circularbuffer.New(1, fastKPeriod*fastDPeriod),
 		fastKPeriod: fastKPeriod,
 		fastDPeriod: fastDPeriod,
+		lookback:    lookback,
+		err:         err,
 	}
 }
 
 func (v *Stoch) Insert(o *ohlc.OHLC) {
-	if !o.Closed() {
+	if !o.Closed() || v.err != nil {
 		return
 	}
 
-	closePrice, _ := o.Close.Float64()
-	v.closePrices.Insert(closePrice)
-
 	highPrice, _ := o.High.Float64()
-	v.highPrices.Insert(highPrice)
-
 	lowPrice, _ := o.Low.Float64()
-	v.lowPrices.Insert(lowPrice)
+	closePrice, _ := o.Close.Float64()
+	if v.stream != nil {
+		_, _, v.err = v.stream.Update(highPrice, lowPrice, closePrice)
+		return
+	}
+
+	v.highPrices = append(v.highPrices, highPrice)
+	v.lowPrices = append(v.lowPrices, lowPrice)
+	v.closePrices = append(v.closePrices, closePrice)
+	if len(v.closePrices) > v.lookback {
+		v.stream, _, _, v.err = core.STOCHFOpen(v.highPrices, v.lowPrices, v.closePrices, v.fastKPeriod, v.fastDPeriod, talib.MATypeSMA)
+		v.highPrices, v.lowPrices, v.closePrices = nil, nil, nil
+	}
 }
 
 func (v *Stoch) Value() (map[string]float64, error) {
-	var m = map[string]float64{}
-
-	closePrices, err := v.closePrices.GetAll()
-	if err != nil {
-		return nil, err
+	if v.err != nil {
+		return nil, v.err
 	}
-	highPrices, err := v.highPrices.GetAll()
-	if err != nil {
-		return nil, err
+	if v.stream == nil {
+		return nil, indicator.ErrNotEnoughData
 	}
-	lowPrices, err := v.lowPrices.GetAll()
-	if err != nil {
-		return nil, err
-	}
-
-	k, d := talib.StochF(highPrices, lowPrices, closePrices, v.fastKPeriod, v.fastDPeriod, talib.SMA)
-	if len(k) > 0 {
-		m[ValueK] = k[len(k)-1]
-	}
-	if len(d) > 0 {
-		m[ValueD] = k[len(d)-1]
-	}
-
-	return m, err
+	k, d := v.stream.Value()
+	return map[string]float64{ValueK: k, ValueD: d}, nil
 }
 
 func (v *Stoch) ValueResultKeys() []string {
