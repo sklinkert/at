@@ -411,7 +411,7 @@ func (b *Broker) GetClosedPositions() ([]broker.Position, error) {
 	return positions, nil
 }
 
-func (b *Broker) ListenToPriceFeed(tickChan chan tick.Tick) {
+func (b *Broker) ListenToPriceFeed(onTick func(tick.Tick)) {
 	const maxTimeDelta = time.Minute * 5
 
 	for {
@@ -467,7 +467,7 @@ func (b *Broker) ListenToPriceFeed(tickChan chan tick.Tick) {
 			//}
 			//timeOfLastPriceUpdate = tickData.Datetime
 
-			tickChan <- tickData
+			onTick(tickData)
 		}
 	}
 }

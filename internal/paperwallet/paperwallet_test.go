@@ -420,3 +420,35 @@ func Test_getAbsoluteTradingFee(t *testing.T) {
 	wantShort = price.Add(tradingFee)
 	assertDecimal(t, wantShort, b.getSellPriceByDirection(broker.BuyDirectionShort, true))
 }
+
+func TestPositionsKeepTheOrderTheyWereOpenedIn(t *testing.T) {
+	const count = 20
+	price := decimal.NewFromInt(100)
+	b := New()
+	b.SetCurrenctPrice(tick.New("", time.Now(), price, price))
+	for i := 1; i <= count; i++ {
+		order := broker.NewLimitOrder(broker.BuyDirectionLong, float64(i), "", decimal.NewFromInt(200), decimal.NewFromInt(1), decimal.NewFromInt(90))
+		_, err := b.Buy(order)
+		assert.NoError(t.Fatalf, err)
+	}
+
+	orders := b.GetOpenOrders()
+	assert.EqualInt(t.Fatalf, count, len(orders))
+
+	price = decimal.NewFromInt(90)
+	b.SetCurrenctPrice(tick.New("", time.Now(), price, price)) // fills all orders at once
+	openPositions, err := b.GetOpenPositions()
+	assert.NoError(t.Fatalf, err)
+	assert.EqualInt(t.Fatalf, count, len(openPositions))
+
+	b.CloseAllOpenPositions()
+	closedPositions, err := b.GetClosedPositions()
+	assert.NoError(t.Fatalf, err)
+	assert.EqualInt(t.Fatalf, count, len(closedPositions))
+
+	for i := 0; i < count; i++ {
+		assert.EqualFloat64(t, float64(i+1), orders[i].Size)
+		assert.EqualFloat64(t, float64(i+1), openPositions[i].Size)
+		assert.EqualFloat64(t, float64(i+1), closedPositions[i].Size)
+	}
+}

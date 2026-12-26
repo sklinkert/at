@@ -1,9 +1,11 @@
 package paperwallet
 
 import (
+	"cmp"
 	"fmt"
 	"log/slog"
-	"sort"
+	"maps"
+	"slices"
 
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
@@ -23,7 +25,7 @@ func (pw *Paperwallet) Buy(order broker.Order) (orderID string, err error) {
 		return "", err
 	}
 
-	orderID = uuid.New().String()
+	orderID = newReference()
 	if order.Type == broker.OrderTypeMarket {
 		pw.openPosition(orderID, order)
 	} else if order.Type == broker.OrderTypeLimit {
@@ -33,8 +35,13 @@ func (pw *Paperwallet) Buy(order broker.Order) (orderID string, err error) {
 	return orderID, nil
 }
 
+// newReference returns a unique reference. References sort in the order they were created.
+func newReference() string {
+	return uuid.Must(uuid.NewV7()).String()
+}
+
 func (pw *Paperwallet) openPosition(orderID string, order broker.Order) broker.Position {
-	positionRef := uuid.New().String()
+	positionRef := newReference()
 	_, exists := pw.openPositions[positionRef]
 	if exists {
 		panic(fmt.Sprintf("Buy: Position %q already exists", positionRef))
@@ -257,31 +264,19 @@ func getTotalLossPositions(closedPositions map[string]broker.Position) (lossPosi
 	return
 }
 
-type sortedPositions []broker.Position
-
-func (p sortedPositions) Len() int {
-	return len(p)
+// sortedPositions returns the positions in the order they were opened.
+func sortedPositions(positions map[string]broker.Position) []broker.Position {
+	return slices.SortedFunc(maps.Values(positions), func(a, b broker.Position) int {
+		return cmp.Or(a.BuyTime.Compare(b.BuyTime), cmp.Compare(a.Reference, b.Reference))
+	})
 }
 
-func (p sortedPositions) Less(i, j int) bool {
-	return p[i].BuyTime.Before(p[j].BuyTime)
-}
-
-func (p sortedPositions) Swap(i, j int) {
-	p[i], p[j] = p[j], p[i]
-}
-
-// GetClosedPositions returns all closed positions
+// GetClosedPositions returns all closed positions in the order they were opened.
 func (pw *Paperwallet) GetClosedPositions() ([]broker.Position, error) {
 	pw.RLock()
 	defer pw.RUnlock()
 
-	var positions sortedPositions
-	for i := range pw.closedPositions {
-		positions = append(positions, pw.closedPositions[i])
-	}
-	sort.Sort(positions)
-	return positions, nil
+	return sortedPositions(pw.closedPositions), nil
 }
 
 // GetOpenPositionsByInstrument returns all open positions for given instrument name
@@ -289,16 +284,12 @@ func (pw *Paperwallet) GetOpenPositionsByInstrument(_ string) ([]broker.Position
 	return pw.GetOpenPositions()
 }
 
-// GetOpenPositions returns all open positions
+// GetOpenPositions returns all open positions in the order they were opened.
 func (pw *Paperwallet) GetOpenPositions() ([]broker.Position, error) {
 	pw.RLock()
 	defer pw.RUnlock()
 
-	var positions []broker.Position
-	for i := range pw.openPositions {
-		positions = append(positions, pw.openPositions[i])
-	}
-	return positions, nil
+	return sortedPositions(pw.openPositions), nil
 }
 
 // GetOpenPosition returns the position for the given reference

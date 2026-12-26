@@ -137,7 +137,7 @@ func (b *Backtest) retrieveCandlesFromSQLite(receiver chan ohlc.OHLC) {
 	}
 }
 
-func (b *Backtest) ListenToPriceFeed(traderChan chan tick.Tick) {
+func (b *Backtest) ListenToPriceFeed(onTick func(tick.Tick)) {
 	var c = make(chan ohlc.OHLC)
 
 	switch b.quotesSource {
@@ -156,7 +156,7 @@ func (b *Backtest) ListenToPriceFeed(traderChan chan tick.Tick) {
 	for candle := range c {
 		for _, currentTick := range candle.ToTicks() {
 			b.paperwallet.SetCurrenctPrice(currentTick)
-			traderChan <- currentTick
+			onTick(currentTick)
 		}
 	}
 	b.paperwallet.CloseAllOpenPositions()

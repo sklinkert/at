@@ -19,9 +19,9 @@ type fakeBroker struct {
 	closedPositions []broker.Position
 }
 
-func (b *fakeBroker) ListenToPriceFeed(receiver chan tick.Tick) {
+func (b *fakeBroker) ListenToPriceFeed(onTick func(tick.Tick)) {
 	for _, t := range b.ticks {
-		receiver <- t
+		onTick(t)
 	}
 }
 func (b *fakeBroker) GetOpenOrders() ([]broker.Order, error)         { return nil, nil }
@@ -159,4 +159,22 @@ func TestTrader_SavePerformanceRecord(t *testing.T) {
 	assert.EqualInt(t.Fatalf, 1, len(records.created))
 	assert.EqualStrings(t, "<html>", records.created[0].ChartHTML)
 	assert.EqualInt(t, 2, len(records.created[0].ClosedPositions))
+}
+
+func TestTrader_IgnoresTicksAfterStop(t *testing.T) {
+	var ticks = &fakeTicks{created: make(chan tick.Tick, 10)}
+	var price = decimal.NewFromInt(10)
+	tr := New(context.Background(), "BTC", "",
+		WithBroker(&fakeBroker{}),
+		WithStrategy(&fakeStrategy{}),
+		WithPersistTickData(ticks),
+	)
+	assert.NoError(t.Fatalf, tr.Start())
+	assert.True(t, tr.Start() != nil)
+	assert.NoError(t.Fatalf, tr.Stop())
+	assert.True(t, tr.Stop() != nil)
+
+	tr.receiveTick(tick.New("BTC", time.Now(), price, price))
+
+	assert.EqualInt(t, 0, len(tr.openCandles))
 }

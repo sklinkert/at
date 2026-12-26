@@ -34,5 +34,8 @@ type Broker interface {
 	GetOpenOrders() ([]Order, error)
 	GetOpenPositionsByInstrument(instrument string) ([]Position, error)
 	GetClosedPositions() ([]Position, error)
-	ListenToPriceFeed(chan tick.Tick)
+
+	// ListenToPriceFeed blocks and calls onTick for every new price, one at a time.
+	// onTick returns once the tick is fully processed, including the resulting orders.
+	ListenToPriceFeed(onTick func(tick.Tick))
 }
