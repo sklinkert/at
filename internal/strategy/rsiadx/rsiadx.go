@@ -109,14 +109,17 @@ func (d *RSIADX) OnCandle(closedCandles []*ohlc.OHLC) (toOpen, toClose []broker.
 }
 
 func (d *RSIADX) checkOpenPositions(closedCandle *ohlc.OHLC, closedCandles []*ohlc.OHLC, openPositions []broker.Position) (toOpen, toClose []broker.Order, toClosePositions []broker.Position) {
-	var previousCandle = closedCandles[len(closedCandles)-2]
-
 	for _, openPosition := range openPositions {
 		if openPosition.Age(closedCandle.End) > maxAgeOpenPosition &&
 			openPosition.PerformanceAbsolute(closedCandle.Close, closedCandle.Close) > 0 {
 			toClosePositions = append(toClosePositions, openPosition)
 			continue
 		}
+
+		if len(closedCandles) < 2 { // first candle after a restart
+			continue
+		}
+		previousCandle := closedCandles[len(closedCandles)-2]
 
 		switch openPosition.BuyDirection {
 		case broker.BuyDirectionLong:

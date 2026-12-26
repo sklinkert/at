@@ -83,8 +83,6 @@ func (d *Engulfing) GetCandleDuration() time.Duration {
 }
 
 func (d *Engulfing) noTradingPeriod(now time.Time) bool {
-	now = now.Local()
-
 	// Weekend
 	if now.Weekday() == time.Saturday || now.Weekday() == time.Sunday {
 		return true
