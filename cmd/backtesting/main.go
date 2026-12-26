@@ -54,6 +54,7 @@ var conf struct {
 	monthFrom              int
 	monthTo                int
 	candleDuration         string
+	checkBalance           bool
 	igAPIURL               string
 	igIdentifier           string
 	igAPIKey               string
@@ -73,6 +74,7 @@ func main() {
 	var e = env.New()
 	e.Flag("DEBUG", &conf.debug, "Enable debug logging")
 	e.Flag("PERFORMANCE_DATA", &conf.gatherPerformanceData, "Gather performance data and print as CSV")
+	e.Flag("CHECK_BALANCE", &conf.checkBalance, "Reject orders that the balance cannot pay for")
 	e.OptionalList("IMPORT_HISTDATA_CSV_FILES", &conf.importHistDataCSVFiles, ",", []string{}, "Import CSV files from histdata.com")
 	e.OptionalString("PRICE_SOURCE", &conf.priceSource, "LOCAL_DB", "Price source for backtesting. E.g. 'PATTERN_TRADING'")
 	e.OptionalString("PRICE_DB_FILE", &conf.priceDBFile, "/data/EURUSD/db", "SQLite DB file for price data (OHLCs)")
@@ -152,11 +154,15 @@ func main() {
 
 	initialBalance := decimal.NewFromFloat(1000)
 	tradingFeePercent := decimal.NewFromFloat(0.01)
-	papperWallet := paperwallet.New(
+	walletOptions := []paperwallet.Option{
 		paperwallet.WithInitialBalance(initialBalance),
 		paperwallet.WithTradingFeePercent(tradingFeePercent),
 		//paperwallet.WithSlippage(slippageAbsolute),
-	)
+	}
+	if conf.checkBalance {
+		walletOptions = append(walletOptions, paperwallet.WithBalanceCheck())
+	}
+	papperWallet := paperwallet.New(walletOptions...)
 
 	brokerBackend := backtest.New(conf.instrument, periodFrom, periodTo, papperWallet, dataFeed,
 		backtest.WithCandlePeriod(candleDuration),

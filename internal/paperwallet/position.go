@@ -25,6 +25,14 @@ func (pw *Paperwallet) Buy(order broker.Order) (orderID string, err error) {
 		return "", err
 	}
 
+	price, _ := pw.quoteBuyPrice(order.Direction)
+	if order.Type == broker.OrderTypeLimit {
+		price = order.Limit
+	}
+	if err := pw.checkBalance(price, order.Size); err != nil {
+		return "", err
+	}
+
 	orderID = newReference()
 	if order.Type == broker.OrderTypeMarket {
 		pw.openPosition(orderID, order)
@@ -168,15 +176,19 @@ func (pw *Paperwallet) buyCheckTargetAndStopLoss(order broker.Order) error {
 }
 
 func (pw *Paperwallet) getBuyPriceByDirection(direction broker.BuyDirection) decimal.Decimal {
+	price, tradingFee := pw.quoteBuyPrice(direction)
+	pw.totalTradingFee = pw.totalTradingFee.Add(tradingFee)
+	return price
+}
+
+func (pw *Paperwallet) quoteBuyPrice(direction broker.BuyDirection) (price, tradingFee decimal.Decimal) {
 	switch direction {
 	case broker.BuyDirectionLong:
-		var tradingFee = pw.getAbsoluteTradingFee(pw.currentTick.Ask)
-		pw.totalTradingFee = pw.totalTradingFee.Add(tradingFee)
-		return pw.currentTick.Ask.Add(pw.slippageAbsolute).Add(tradingFee)
+		tradingFee = pw.getAbsoluteTradingFee(pw.currentTick.Ask)
+		return pw.currentTick.Ask.Add(pw.slippageAbsolute).Add(tradingFee), tradingFee
 	case broker.BuyDirectionShort:
-		var tradingFee = pw.getAbsoluteTradingFee(pw.currentTick.Bid)
-		pw.totalTradingFee = pw.totalTradingFee.Add(tradingFee)
-		return pw.currentTick.Bid.Sub(pw.slippageAbsolute).Sub(tradingFee)
+		tradingFee = pw.getAbsoluteTradingFee(pw.currentTick.Bid)
+		return pw.currentTick.Bid.Sub(pw.slippageAbsolute).Sub(tradingFee), tradingFee
 	default:
 		panic(fmt.Sprintf("unsupported direction: %v", direction))
 	}

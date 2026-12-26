@@ -20,6 +20,7 @@ type Paperwallet struct {
 	totalTradingFee   decimal.Decimal
 	spreadInCents     decimal.Decimal
 	slippageAbsolute  decimal.Decimal
+	balanceCheck      bool
 	currentTick       tick.Tick
 	sync.RWMutex
 }
@@ -52,6 +53,14 @@ func WithTradingFeePercent(feePercent decimal.Decimal) Option {
 func WithSlippage(slippageAbsolute decimal.Decimal) Option {
 	return func(paperwallet *Paperwallet) {
 		paperwallet.slippageAbsolute = slippageAbsolute
+	}
+}
+
+// WithBalanceCheck - reject orders that the balance cannot pay for. Without it, positions
+// can be larger than the balance, as with leverage.
+func WithBalanceCheck() Option {
+	return func(paperwallet *Paperwallet) {
+		paperwallet.balanceCheck = true
 	}
 }
 
