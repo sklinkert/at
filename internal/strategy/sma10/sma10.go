@@ -13,8 +13,8 @@ import (
 	"github.com/sklinkert/at/pkg/tick"
 )
 
-// Long: Buy if candle closes below the last 7 candles and is above SMA 200
-// Short: Short if candle closes above the last 7 candles and is below SMA 200
+// Long: Buy if candle closes below SMA 10 and is above SMA 200
+// Short: Short if candle closes above SMA 10 and is below SMA 200
 // Source: https://www.youtube.com/watch?v=_9Bmxylp63Y
 
 type SMA struct {
@@ -80,8 +80,6 @@ func (d *SMA) GetCandleDuration() time.Duration {
 }
 
 func (d *SMA) noTradingPeriod(now time.Time) bool {
-	now = now.Local()
-
 	// Weekend
 	if now.Weekday() == time.Saturday || now.Weekday() == time.Sunday {
 		return true
