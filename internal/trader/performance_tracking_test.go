@@ -31,3 +31,13 @@ func TestTrader_getMaxConsecutiveLossTrades(t *testing.T) {
 	}
 	assert.EqualInt(t, 2, int(tr.getMaxConsecutiveLossTrades(closedPositions)))
 }
+
+func TestTrader_getMaxConsecutiveLossTrades_ResetsAfterEveryWin(t *testing.T) {
+	var tr = Trader{}
+	var closedPositions = []broker.Position{
+		lossPosition, lossPosition, winPosition,
+		lossPosition, winPosition,
+		lossPosition, lossPosition, winPosition,
+	}
+	assert.EqualInt(t, 2, int(tr.getMaxConsecutiveLossTrades(closedPositions)))
+}
