@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"sort"
 	"sync"
 	"time"
 
@@ -14,7 +13,6 @@ import (
 	"github.com/sklinkert/at/internal/strategy"
 	"github.com/sklinkert/at/pkg/ohlc"
 	"github.com/sklinkert/at/pkg/tick"
-	"gorm.io/gorm"
 )
 
 type Trader struct {
@@ -26,13 +24,13 @@ type Trader struct {
 	clog                        *slog.Logger
 	broker                      broker.Broker
 	strategy                    strategy.Strategy
-	persistTickData             bool
-	persistCandleData           bool
+	tickRepository              TickRepository
+	candleRepository            CandleRepository
+	performanceRepository       PerformanceRepository
 	today                       *ohlc.OHLC
 	maxConcurrentPositions      int
 	MaxAggregatedDrawdownInPips decimal.Decimal
 	reversedPerformanceInPips   map[ohlc.OHLC]float64
-	gormDB                      *gorm.DB
 	positionBuyTime             map[string]time.Time
 	openCandles                 []*ohlc.OHLC // strategy's candle + today's candle
 	closedCandles               []*ohlc.OHLC
@@ -90,15 +88,24 @@ func WithPositionSubscription(subscriber PositionSubscriber) Option {
 //	}
 //}
 
-func WithPersistTickData(persist bool) Option {
+// WithPersistTickData stores every received tick.
+func WithPersistTickData(ticks TickRepository) Option {
 	return func(trader *Trader) {
-		trader.persistTickData = persist
+		trader.tickRepository = ticks
 	}
 }
 
-func WithPersistCandleData(persist bool) Option {
+// WithPersistCandleData stores every closed candle.
+func WithPersistCandleData(candles CandleRepository) Option {
 	return func(trader *Trader) {
-		trader.persistCandleData = persist
+		trader.candleRepository = candles
+	}
+}
+
+// WithPersistPerformance is required for SavePerformanceRecord.
+func WithPersistPerformance(records PerformanceRepository) Option {
+	return func(trader *Trader) {
+		trader.performanceRepository = records
 	}
 }
 
@@ -114,18 +121,17 @@ func WithCurrencyCode(currencyCode string) Option {
 	}
 }
 
-func WithFeedStoredCandles(strategy strategy.Strategy) Option {
+func WithFeedStoredCandles(strategy strategy.Strategy, repository CandleRepository) Option {
 	return func(trader *Trader) {
 		var limit = int(strategy.GetWarmUpCandleAmount())
 		var candlePeriod = strategy.GetCandleDuration()
 
 		slog.Info(fmt.Sprintf("Searching for warmup candles with period %s", candlePeriod))
 
-		var candles ohlc.OHLCList
-		if err := trader.gormDB.Limit(limit).Order("\"end\" DESC").Where("instrument = ? AND duration = ?", trader.Instrument, candlePeriod).Find(&candles).Error; err != nil {
+		candles, err := repository.FindLatest(trader.ctx, trader.Instrument, candlePeriod, limit)
+		if err != nil {
 			panic(fmt.Sprintf("fetching stored candles failed: %v", err))
 		}
-		sort.Sort(candles)
 
 		slog.Info(fmt.Sprintf("WithFeedStoredCandles: Sending %d candles to strategy for warming up", len(candles)))
 		for _, candle := range candles {
@@ -135,7 +141,7 @@ func WithFeedStoredCandles(strategy strategy.Strategy) Option {
 	}
 }
 
-func New(ctx context.Context, instrument, gitRev string, db *gorm.DB, options ...Option) *Trader {
+func New(ctx context.Context, instrument, gitRev string, options ...Option) *Trader {
 	var clog = slog.With(
 		"INSTRUMENT", instrument,
 		"GIT_REV", gitRev,
@@ -150,22 +156,11 @@ func New(ctx context.Context, instrument, gitRev string, db *gorm.DB, options ..
 		positionBuyTime:           make(map[string]time.Time),
 		closedPositionReferences:  make(map[string]bool),
 		gitRev:                    gitRev,
-		gormDB:                    db,
 		currencyCode:              "USD", // default
 	}
 
 	for _, option := range options {
 		option(tr)
-	}
-
-	if tr.gormDB == nil {
-		if tr.persistTickData || tr.persistCandleData {
-			panic("Persistence of ticks or/and candles requested but no DB given!")
-		}
-	} else {
-		if err := tr.gormDB.AutoMigrate(&ohlc.OHLC{}, &PerformanceRecord{}, &tick.Tick{}, &broker.Position{}); err != nil {
-			panic(fmt.Sprintf("db.AutoMigrate() failed: %v", err))
-		}
 	}
 
 	return tr
@@ -239,8 +234,14 @@ func (tr *Trader) getOpenPositions() ([]broker.Position, error) {
 }
 
 func (tr *Trader) persistTick(t tick.Tick) {
-	if err := tr.gormDB.Create(&t).Error; err != nil {
+	if err := tr.tickRepository.Create(tr.ctx, t); err != nil {
 		slog.Error(fmt.Sprintf("Cannot persist tick: %+v", t), "error", err)
+	}
+}
+
+func (tr *Trader) persistCandle(candle ohlc.OHLC) {
+	if err := tr.candleRepository.Create(tr.ctx, candle); err != nil {
+		tr.clog.Error("Cannot persist candle", "error", err, "candle", candle.String())
 	}
 }
 
@@ -251,7 +252,7 @@ func (tr *Trader) receiveTicks() {
 	}
 
 	for currentTick := range tr.TickChan {
-		if tr.persistTickData {
+		if tr.tickRepository != nil {
 			go tr.persistTick(currentTick)
 		}
 		currentTick.Datetime = currentTick.Datetime.In(locBerlin)
@@ -382,7 +383,7 @@ func (tr *Trader) processTickByOpenCandles(currentTick tick.Tick) (closedCandles
 		candle := ohlc.New(tr.Instrument, currentTick.Datetime, tr.strategy.GetCandleDuration(), true)
 		tr.openCandles = append(tr.openCandles, candle)
 
-		if tr.persistCandleData && tr.strategy.GetCandleDuration() != time.Hour*24 {
+		if tr.candleRepository != nil && tr.strategy.GetCandleDuration() != time.Hour*24 {
 			candle := ohlc.New(tr.Instrument, currentTick.Datetime, time.Hour*24, true)
 			tr.openCandles = append(tr.openCandles, candle)
 		}
@@ -421,12 +422,8 @@ func (tr *Trader) closeCandle(tick tick.Tick, candle *ohlc.OHLC) (newCandle *ohl
 		tr.closedCandles = tr.closedCandles[len(tr.closedCandles)-candlesToKeep:]
 	}
 
-	if tr.gormDB != nil && tr.persistCandleData {
-		go func() {
-			if err := candle.Store(tr.gormDB); err != nil {
-				tr.clog.Error(fmt.Sprintf("Failed to store OHLC: %+v", candle), "error", err)
-			}
-		}()
+	if tr.candleRepository != nil {
+		go tr.persistCandle(*candle)
 	}
 
 	// Replace closed OHLC from openOHLCs list

@@ -8,7 +8,6 @@ import (
 	"github.com/jinzhu/copier"
 	"github.com/shopspring/decimal"
 	"github.com/sklinkert/at/pkg/tick"
-	"gorm.io/gorm"
 )
 
 const maxGapBetweenTicksInSeconds = 60
@@ -175,16 +174,6 @@ func (o *OHLC) VolatilityInPercentage() decimal.Decimal {
 
 func (o *OHLC) Age(now time.Time) time.Duration {
 	return now.Sub(o.Start)
-}
-
-func (o *OHLC) Store(gormDB *gorm.DB) error {
-	var oc = *o
-	oc.Start = oc.Start.In(time.UTC)
-	oc.End = oc.End.In(time.UTC)
-	if err := gormDB.Create(oc).Error; err != nil {
-		return err
-	}
-	return nil
 }
 
 func (o *OHLC) OpenTick() tick.Tick {

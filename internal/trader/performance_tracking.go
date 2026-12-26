@@ -9,11 +9,12 @@ import (
 	"github.com/shopspring/decimal"
 	"github.com/sklinkert/at/internal/broker"
 	"github.com/sklinkert/at/pkg/helper"
-	"gorm.io/gorm"
 )
 
 type PerformanceRecord struct {
-	gorm.Model
+	ID                         uint
+	CreatedAt                  time.Time
+	UpdatedAt                  time.Time
 	BacktestingID              string
 	StrategyName               string
 	Strategy                   string
@@ -53,22 +54,6 @@ type PerformanceRecord struct {
 }
 
 const pipsFactor = 10000.0
-
-func (tr *Trader) GetPerformanceRecords() ([]PerformanceRecord, error) {
-	var records []PerformanceRecord
-	if err := tr.gormDB.Model(&PerformanceRecord{}).Where("backtesting_id IS NOT NULL").Order("created_at DESC").Find(&records).Error; err != nil {
-		return records, err
-	}
-	return records, nil
-}
-
-func (tr *Trader) GetPerformanceRecordByID(backtestingID string) (PerformanceRecord, error) {
-	var record PerformanceRecord
-	if err := tr.gormDB.Model(&PerformanceRecord{}).Where("backtesting_id = ?", backtestingID).First(&record).Error; err != nil {
-		return record, err
-	}
-	return record, nil
-}
 
 func (tr *Trader) totalTimeInMarket(closedPositions []broker.Position) (timeInMarket time.Duration) {
 	for _, position := range closedPositions {
@@ -293,20 +278,14 @@ func (tr *Trader) Summary() {
 }
 
 func (tr *Trader) SavePerformanceRecord(chartHTML string) error {
+	if tr.performanceRepository == nil {
+		return errors.New("no performance repository configured")
+	}
+
 	performanceRecord, err := tr.GetPerformanceRecord(chartHTML)
 	if err != nil {
 		return err
 	}
 
-	if err := tr.gormDB.Create(&performanceRecord).Error; err != nil {
-		return fmt.Errorf("cannot save PerformanceRecord to DB: %w", err)
-	}
-
-	for _, pos := range performanceRecord.ClosedPositions {
-		pos.PerformanceRecordID = performanceRecord.ID
-		if err := tr.gormDB.Create(&pos).Error; err != nil {
-			slog.Error("Cannot save closed position to DB", "error", err)
-		}
-	}
-	return nil
+	return tr.performanceRepository.Create(tr.ctx, performanceRecord)
 }

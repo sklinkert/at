@@ -66,6 +66,7 @@ The `Trader` is the nerve center: it receives prices from a broker, forwards the
 
 - **`internal/broker`** — the [`Broker`](internal/broker/broker.go) interface plus IG and Coinbase implementations. [`internal/paperwallet`](internal/paperwallet) simulates fills for brokers without a sandbox.
 - **`internal/strategy`** — the [`Strategy`](internal/strategy/strategy.go) interface and example strategies: `rsi`, `rsiadx`, `sma10`, `stochrsi`, `doji`, `engulfing`, `harami`, `lowcandle`, `scalper`, `heikinashi`.
+- **`internal/storage`** — GORM implementations of the repositories that [`internal/trader`](internal/trader/repository.go) uses for candles, ticks, and performance records.
 - **`pkg/indicator`** — the [`Indicator`](pkg/indicator/indicator.go) interface and implementations (SMA, RSI, ADX, Stoch, StochRSI) wrapping [go-talib](https://github.com/markcheno/go-talib).
 - **`pkg/eo`** — environment overlays that adapt a strategy to market volatility (e.g. require a stronger signal in dangerous conditions).
 - **`pkg/chart`** — renders the equity curve and price chart as HTML.
