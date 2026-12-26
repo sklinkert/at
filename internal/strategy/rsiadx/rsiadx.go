@@ -56,9 +56,7 @@ func (d *RSIADX) OnOrder(openOrders []broker.Order) {
 	d.openOrders = openOrders
 }
 
-func (d *RSIADX) OnTick(_ tick.Tick) (toOpen, toClose []broker.Order, toClosePositions []broker.Position) {
-	return
-}
+func (d *RSIADX) OnTick(_ tick.Tick) {}
 
 func (d *RSIADX) GetCandleDuration() time.Duration {
 	return d.candleDuration

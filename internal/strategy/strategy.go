@@ -28,8 +28,8 @@ type Strategy interface {
 	// closedCandles contains the 100 most recent candles.
 	OnCandle(closedCandles []*ohlc.OHLC) (toOpen, toClose []broker.Order, toClosePositions []broker.Position)
 
-	// OnTick is processing a new tick. Will be called right after a new tick has been received.
-	OnTick(currentTick tick.Tick) (toOpen, toClose []broker.Order, toClosePositions []broker.Position)
+	// OnTick is called for every received tick, before OnCandle. Orders can only be placed from OnCandle.
+	OnTick(currentTick tick.Tick)
 
 	// OnPosition is processing a new position. Will be called right after a new position has been opened or closed.
 	OnPosition(openPositions []broker.Position, closedPositions []broker.Position)

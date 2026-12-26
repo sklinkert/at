@@ -41,9 +41,7 @@ func (d *RSI) OnPosition(openPositions []broker.Position, _ []broker.Position) {
 	d.openPositions = openPositions
 }
 
-func (d *RSI) OnTick(_ tick.Tick) (toOpen, toClose []broker.Order, toClosePositions []broker.Position) {
-	return
-}
+func (d *RSI) OnTick(_ tick.Tick) {}
 
 func (d *RSI) OnOrder(openOrders []broker.Order) {
 	d.openOrders = openOrders

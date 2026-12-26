@@ -54,9 +54,8 @@ func (mr *scalper) GetCandleDuration() time.Duration {
 	return time.Minute * 5
 }
 
-func (mr *scalper) OnTick(currentTick tick.Tick) (toOpen, toClose []broker.Order, toClosePositions []broker.Position) {
+func (mr *scalper) OnTick(currentTick tick.Tick) {
 	mr.currentTick = currentTick
-	return
 }
 
 func (mr *scalper) OnCandle(closedCandles []*ohlc.OHLC) (toOpen, toClose []broker.Order, toClosePositions []broker.Position) {

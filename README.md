@@ -93,7 +93,7 @@ To run it:
 Good to know:
 
 - Target and stop loss are optional. Pass `decimal.Zero` to leave one out.
-- Orders returned by `OnTick` are currently ignored. Return them from `OnCandle`.
+- `OnTick` is called for every price, but orders can only be placed from `OnCandle`.
 
 **Included strategies:** `rsi`, `rsiadx`, `sma10`, `stochrsi`, `doji`, `engulfing`, `harami`, `lowcandle`, `scalper`, `heikinashi`
 
