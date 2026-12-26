@@ -1,4 +1,4 @@
-FROM golang:1.23-alpine AS build
+FROM golang:1.26-alpine AS build
 ARG GITREV="unknown"
 
 # gcc/musl-dev are required because the SQLite driver needs CGO.

@@ -4,7 +4,7 @@ Thanks for your interest in improving `at`. This guide covers the local workflow
 
 ## Prerequisites
 
-- Go 1.23 or newer
+- Go 1.26 or newer
 - (Optional) [golangci-lint](https://golangci-lint.run/) v2 for linting
 - (Optional) Docker, to build the container image
 

@@ -2,6 +2,7 @@ package pgx
 
 import (
 	"context"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -44,6 +45,16 @@ type TraceBatchQueryData struct {
 	Args       []any
 	CommandTag pgconn.CommandTag
 	Err        error
+
+	// ReadStartTime is when pgx began reading this query's result from the server -- i.e. when it requested the next
+	// result in the batch, not when SendBatch was called or when this query's turn in the batch started.
+	//
+	// The interval from ReadStartTime to when TraceBatchQuery is called is not a pure network or server measurement.
+	// It excludes any time the query spent waiting for earlier queries in the batch to be consumed, but it does
+	// include network waits, server-side buffering, and -- for a query consumed via [QueuedQuery.Query] or
+	// [BatchResults.Query] -- however long the calling application takes to read and close the returned Rows, since
+	// TraceBatchQuery for that query is not called until Rows is closed.
+	ReadStartTime time.Time
 }
 
 type TraceBatchEndData struct {
@@ -88,9 +99,9 @@ type TracePrepareEndData struct {
 	Err             error
 }
 
-// ConnectTracer traces Connect and ConnectConfig.
+// ConnectTracer traces Connect, ConnectConfig, and Connect2.
 type ConnectTracer interface {
-	// TraceConnectStart is called at the beginning of Connect and ConnectConfig calls. The returned context is used for
+	// TraceConnectStart is called at the beginning of Connect, ConnectConfig, and Connect2 calls. The returned context is used for
 	// the rest of the call and will be passed to TraceConnectEnd.
 	TraceConnectStart(ctx context.Context, data TraceConnectStartData) context.Context
 
@@ -98,6 +109,9 @@ type ConnectTracer interface {
 }
 
 type TraceConnectStartData struct {
+	// For Connect2, this is an independent input snapshot with Connect2String and
+	// Connect2Options populated. Legacy connection fields are empty and execution
+	// settings are not resolved yet. Mutations do not affect connection establishment.
 	ConnConfig *ConnConfig
 }
 

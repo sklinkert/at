@@ -501,12 +501,32 @@ func (w durationWrapper) SkipUnderlyingTypePlan() {}
 
 func (w *durationWrapper) ScanInterval(v Interval) error {
 	if !v.Valid {
-		return fmt.Errorf("cannot scan NULL into *time.Interval")
+		return fmt.Errorf("cannot scan NULL into *time.Duration")
 	}
 
-	us := int64(v.Months)*microsecondsPerMonth + int64(v.Days)*microsecondsPerDay + v.Microseconds
-	*w = durationWrapper(time.Duration(us) * time.Microsecond)
+	duration, ok := intervalToDuration(v)
+	if !ok {
+		return fmt.Errorf("interval of %d months, %d days and %d microseconds is out of range for time.Duration", v.Months, v.Days, v.Microseconds)
+	}
+
+	*w = durationWrapper(duration)
 	return nil
+}
+
+func intervalToDuration(v Interval) (time.Duration, bool) {
+	// Combine whole days first so fields with opposite signs can cancel.
+	days := int64(v.Months)*daysPerMonth + int64(v.Days) + v.Microseconds/microsecondsPerDay
+	const maxDays = math.MaxInt64 / int64(24*time.Hour)
+	// An opposite-signed remainder can bring one extra day back into range.
+	if days > maxDays+1 || days < -maxDays-1 {
+		return 0, false
+	}
+
+	us := days*microsecondsPerDay + v.Microseconds%microsecondsPerDay
+	if us > math.MaxInt64/int64(time.Microsecond) || us < math.MinInt64/int64(time.Microsecond) {
+		return 0, false
+	}
+	return time.Duration(us) * time.Microsecond, true
 }
 
 func (w durationWrapper) IntervalValue() (Interval, error) {
@@ -527,6 +547,7 @@ func (w *netIPNetWrapper) ScanNetipPrefix(v netip.Prefix) error {
 
 	return nil
 }
+
 func (w netIPNetWrapper) NetipPrefixValue() (netip.Prefix, error) {
 	ip, ok := netip.AddrFromSlice(w.IP)
 	if !ok {
@@ -598,7 +619,7 @@ func (w *netipAddrWrapper) ScanNetipPrefix(v netip.Prefix) error {
 }
 
 func (w netipAddrWrapper) NetipPrefixValue() (netip.Prefix, error) {
-	addr := (netip.Addr)(w)
+	addr := netip.Addr(w)
 	if !addr.IsValid() {
 		return netip.Prefix{}, nil
 	}
@@ -821,7 +842,7 @@ func (a *anyMultiDimSliceArray) Index(i int) any {
 	for j := len(a.dims) - 1; j >= 0; j-- {
 		dimLen := int(a.dims[j].Length)
 		indexes[j] = i % dimLen
-		i = i / dimLen
+		i /= dimLen
 	}
 
 	v := a.slice
@@ -881,7 +902,6 @@ func (a *anyMultiDimSliceArray) SetDimensions(dimensions []ArrayDimension) error
 
 		return nil
 	}
-
 }
 
 func (a *anyMultiDimSliceArray) makeMultidimensionalSlice(sliceType reflect.Type, dimensions []ArrayDimension, flatSlice reflect.Value, flatSliceIdx int) reflect.Value {
@@ -892,7 +912,7 @@ func (a *anyMultiDimSliceArray) makeMultidimensionalSlice(sliceType reflect.Type
 
 	sliceLen := int(dimensions[0].Length)
 	slice := reflect.MakeSlice(sliceType, sliceLen, sliceLen)
-	for i := 0; i < sliceLen; i++ {
+	for i := range sliceLen {
 		subSlice := a.makeMultidimensionalSlice(sliceType.Elem(), dimensions[1:], flatSlice, flatSliceIdx+(i*int(dimensions[1].Length)))
 		slice.Index(i).Set(subSlice)
 	}

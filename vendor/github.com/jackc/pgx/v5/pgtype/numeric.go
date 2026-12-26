@@ -3,7 +3,7 @@ package pgtype
 import (
 	"bytes"
 	"database/sql/driver"
-	"encoding/binary"
+	"errors"
 	"fmt"
 	"math"
 	"math/big"
@@ -14,7 +14,15 @@ import (
 )
 
 // PostgreSQL internal numeric storage uses 16-bit "digits" with base of 10,000
-const nbase = 10000
+const nbase = 10_000
+
+// Numeric's binary representation stores the exponent through a base-10,000
+// weight and an int16 dscale. These are also the largest exponents that can be
+// safely materialized by the text encoders.
+const (
+	minNumericExponent = -math.MaxInt16
+	maxNumericExponent = math.MaxInt16*4 + 3
+)
 
 const (
 	pgNumericNaN     = 0x00000000c0000000
@@ -27,16 +35,19 @@ const (
 	pgNumericNegInfSign = 0xf000
 )
 
-var big0 *big.Int = big.NewInt(0)
-var big1 *big.Int = big.NewInt(1)
-var big10 *big.Int = big.NewInt(10)
-var big100 *big.Int = big.NewInt(100)
-var big1000 *big.Int = big.NewInt(1000)
+var (
+	big1    *big.Int = big.NewInt(1)
+	big10   *big.Int = big.NewInt(10)
+	big100  *big.Int = big.NewInt(100)
+	big1000 *big.Int = big.NewInt(1000)
+)
 
-var bigNBase *big.Int = big.NewInt(nbase)
-var bigNBaseX2 *big.Int = big.NewInt(nbase * nbase)
-var bigNBaseX3 *big.Int = big.NewInt(nbase * nbase * nbase)
-var bigNBaseX4 *big.Int = big.NewInt(nbase * nbase * nbase * nbase)
+var (
+	bigNBase   *big.Int = big.NewInt(nbase)
+	bigNBaseX2 *big.Int = big.NewInt(nbase * nbase)
+	bigNBaseX3 *big.Int = big.NewInt(nbase * nbase * nbase)
+	bigNBaseX4 *big.Int = big.NewInt(nbase * nbase * nbase * nbase)
+)
 
 type NumericScanner interface {
 	ScanNumeric(v Numeric) error
@@ -54,23 +65,27 @@ type Numeric struct {
 	Valid            bool
 }
 
+// ScanNumeric implements the [NumericScanner] interface.
 func (n *Numeric) ScanNumeric(v Numeric) error {
 	*n = v
 	return nil
 }
 
+// NumericValue implements the [NumericValuer] interface.
 func (n Numeric) NumericValue() (Numeric, error) {
 	return n, nil
 }
 
+// Float64Value implements the [Float64Valuer] interface.
 func (n Numeric) Float64Value() (Float8, error) {
-	if !n.Valid {
+	switch {
+	case !n.Valid:
 		return Float8{}, nil
-	} else if n.NaN {
+	case n.NaN:
 		return Float8{Float64: math.NaN(), Valid: true}, nil
-	} else if n.InfinityModifier == Infinity {
+	case n.InfinityModifier == Infinity:
 		return Float8{Float64: math.Inf(1), Valid: true}, nil
-	} else if n.InfinityModifier == NegativeInfinity {
+	case n.InfinityModifier == NegativeInfinity:
 		return Float8{Float64: math.Inf(-1), Valid: true}, nil
 	}
 
@@ -82,7 +97,7 @@ func (n Numeric) Float64Value() (Float8, error) {
 		buf = append(buf, n.Int.String()...)
 	}
 	buf = append(buf, 'e')
-	buf = append(buf, strconv.FormatInt(int64(n.Exp), 10)...)
+	buf = strconv.AppendInt(buf, int64(n.Exp), 10)
 
 	f, err := strconv.ParseFloat(string(buf), 64)
 	if err != nil {
@@ -92,6 +107,7 @@ func (n Numeric) Float64Value() (Float8, error) {
 	return Float8{Float64: f, Valid: true}, nil
 }
 
+// ScanInt64 implements the [Int64Scanner] interface.
 func (n *Numeric) ScanInt64(v Int8) error {
 	if !v.Valid {
 		*n = Numeric{}
@@ -102,6 +118,7 @@ func (n *Numeric) ScanInt64(v Int8) error {
 	return nil
 }
 
+// Int64Value implements the [Int64Valuer] interface.
 func (n Numeric) Int64Value() (Int8, error) {
 	if !n.Valid {
 		return Int8{}, nil
@@ -120,16 +137,11 @@ func (n Numeric) Int64Value() (Int8, error) {
 }
 
 func (n *Numeric) ScanScientific(src string) error {
-	if !strings.ContainsAny("eE", src) {
+	if !strings.ContainsAny(src, "eE") {
 		return scanPlanTextAnyToNumericScanner{}.Scan([]byte(src), n)
 	}
 
-	if bigF, ok := new(big.Float).SetString(string(src)); ok {
-		smallF, _ := bigF.Float64()
-		src = strconv.FormatFloat(smallF, 'f', -1, 64)
-	}
-
-	num, exp, err := parseNumericString(src)
+	num, exp, err := parseScientificNumericString(src)
 	if err != nil {
 		return err
 	}
@@ -139,7 +151,45 @@ func (n *Numeric) ScanScientific(src string) error {
 	return nil
 }
 
+func parseScientificNumericString(str string) (n *big.Int, exp int32, err error) {
+	idx := strings.IndexAny(str, "eE")
+	if idx == -1 {
+		return parseNumericString(str)
+	}
+
+	mantissa := str[:idx]
+	scientificExp, err := strconv.ParseInt(str[idx+1:], 10, 32)
+	if err != nil {
+		if errors.Is(err, strconv.ErrRange) {
+			return nil, 0, fmt.Errorf("%s exponent out of range", str)
+		}
+		return nil, 0, fmt.Errorf("%s is not a number", str)
+	}
+
+	num, mantissaExp, err := parseNumericString(mantissa)
+	if err != nil {
+		return nil, 0, fmt.Errorf("%s is not a number", str)
+	}
+
+	combinedExp := int64(mantissaExp) + scientificExp
+	if combinedExp < minNumericExponent || combinedExp > maxNumericExponent {
+		return nil, 0, fmt.Errorf("%s exponent out of range", str)
+	}
+
+	return num, int32(combinedExp), nil
+}
+
 func (n *Numeric) toBigInt() (*big.Int, error) {
+	if n.NaN {
+		return nil, fmt.Errorf("cannot convert NaN to integer")
+	} else if n.InfinityModifier != Finite {
+		return nil, fmt.Errorf("cannot convert %v to integer", n.InfinityModifier)
+	}
+
+	if n.Int == nil {
+		return big.NewInt(0), nil
+	}
+
 	if n.Exp == 0 {
 		return n.Int, nil
 	}
@@ -157,68 +207,137 @@ func (n *Numeric) toBigInt() (*big.Int, error) {
 	div.Exp(big10, big.NewInt(int64(-n.Exp)), nil)
 	remainder := &big.Int{}
 	num.DivMod(num, div, remainder)
-	if remainder.Cmp(big0) != 0 {
+	if remainder.Sign() != 0 {
 		return nil, fmt.Errorf("cannot convert %v to integer", n)
 	}
 	return num, nil
 }
 
 func parseNumericString(str string) (n *big.Int, exp int32, err error) {
-	idx := strings.IndexByte(str, '.')
+	// Keep str intact so errors report what the caller actually passed in.
+	digits := str
+	idx := strings.IndexByte(digits, '.')
 
 	if idx == -1 {
-		for len(str) > 1 && str[len(str)-1] == '0' && str[len(str)-2] != '-' {
-			str = str[:len(str)-1]
+		for len(digits) > 1 && digits[len(digits)-1] == '0' && digits[len(digits)-2] != '-' {
+			digits = digits[:len(digits)-1]
 			exp++
 		}
 	} else {
-		exp = int32(-(len(str) - idx - 1))
-		str = str[:idx] + str[idx+1:]
+		exp = int32(-(len(digits) - idx - 1))
+		digits = digits[:idx] + digits[idx+1:]
 	}
 
 	accum := &big.Int{}
-	if _, ok := accum.SetString(str, 10); !ok {
+	if _, ok := accum.SetString(digits, 10); !ok {
 		return nil, 0, fmt.Errorf("%s is not a number", str)
 	}
 
 	return accum, exp, nil
 }
 
-func nbaseDigitsToInt64(src []byte) (accum int64, bytesRead, digitsRead int) {
-	digits := len(src) / 2
-	if digits > 4 {
-		digits = 4
-	}
+// nbaseDigitsToInt64 reads up to 4 nbase digits and packs them into an int64.
+// It stops early at digitsLeft or at the end of r, whichever comes first.
+func nbaseDigitsToInt64(r *pgio.Reader, digitsLeft int) (accum int64, digitsRead int) {
+	digits := min(digitsLeft, r.Remaining()/2, 4)
 
-	rp := 0
-
-	for i := 0; i < digits; i++ {
+	for i := range digits {
 		if i > 0 {
 			accum *= nbase
 		}
-		accum += int64(binary.BigEndian.Uint16(src[rp:]))
-		rp += 2
+		accum += int64(r.Uint16())
 	}
 
-	return accum, rp, digits
+	return accum, digits
 }
 
-// Scan implements the database/sql Scanner interface.
+// smallBigPow10 holds 10**0 through 10**19, the powers that fit in a uint64.
+var smallBigPow10 = func() []*big.Int {
+	pows := make([]*big.Int, 20)
+	p := uint64(1)
+	for i := range pows {
+		pows[i] = new(big.Int).SetUint64(p)
+		p *= 10
+	}
+	return pows
+}()
+
+// bigPow10 returns 10**n. n must not be negative. The result may be shared, so it must
+// only be read, never modified.
+func bigPow10(n int) *big.Int {
+	if n < len(smallBigPow10) {
+		return smallBigPow10[n]
+	}
+	return new(big.Int).Exp(big10, big.NewInt(int64(n)), nil)
+}
+
+// trimTrailingDecimalZeros divides x, which must be positive, by the largest power of ten
+// that divides it, and returns that power.
+//
+// Removing the zeros one division at a time is quadratic in the length of x. Instead, the
+// count of zeros is found bit by bit from the most significant end, so it takes about
+// log2(count) divisions.
+func trimTrailingDecimalZeros(x *big.Int) int {
+	if x.IsUint64() {
+		u := x.Uint64()
+		n := 0
+		for u%10 == 0 {
+			u /= 10
+			n++
+		}
+		x.SetUint64(u)
+		return n
+	}
+
+	// 10**k has k factors of 2, so x has at most TrailingZeroBits trailing decimal zeros.
+	maxZeros := int(x.TrailingZeroBits())
+	if maxZeros == 0 {
+		return 0
+	}
+
+	// pows[i] is 10**(1<<i), for every 1<<i that does not exceed maxZeros.
+	pows := []*big.Int{big10}
+	for 1<<len(pows) <= maxZeros {
+		k := 1 << len(pows)
+		if k < len(smallBigPow10) {
+			pows = append(pows, smallBigPow10[k])
+		} else {
+			last := pows[len(pows)-1]
+			pows = append(pows, new(big.Int).Mul(last, last))
+		}
+	}
+
+	// x is divisible by 10**k exactly when k is at most its count of trailing zeros, so
+	// trying each power from largest to smallest builds that count one bit at a time.
+	n := 0
+	quo := &big.Int{}
+	rem := &big.Int{}
+	for i := len(pows) - 1; i >= 0; i-- {
+		quo.QuoRem(x, pows[i], rem)
+		if rem.Sign() == 0 {
+			x.Set(quo)
+			n += 1 << i
+		}
+	}
+
+	return n
+}
+
+// Scan implements the [database/sql.Scanner] interface.
 func (n *Numeric) Scan(src any) error {
 	if src == nil {
 		*n = Numeric{}
 		return nil
 	}
 
-	switch src := src.(type) {
-	case string:
+	if src, ok := src.(string); ok {
 		return scanPlanTextAnyToNumericScanner{}.Scan([]byte(src), n)
 	}
 
 	return fmt.Errorf("cannot scan %T", src)
 }
 
-// Value implements the database/sql/driver Valuer interface.
+// Value implements the [database/sql/driver.Valuer] interface.
 func (n Numeric) Value() (driver.Value, error) {
 	if !n.Valid {
 		return nil, nil
@@ -231,18 +350,25 @@ func (n Numeric) Value() (driver.Value, error) {
 	return string(buf), err
 }
 
+// MarshalJSON implements the [encoding/json.Marshaler] interface.
 func (n Numeric) MarshalJSON() ([]byte, error) {
 	if !n.Valid {
 		return []byte("null"), nil
 	}
 
-	if n.NaN {
+	switch {
+	case n.NaN:
 		return []byte(`"NaN"`), nil
+	case n.InfinityModifier == Infinity:
+		return []byte(`"Infinity"`), nil
+	case n.InfinityModifier == NegativeInfinity:
+		return []byte(`"-Infinity"`), nil
 	}
 
 	return n.numberTextBytes(), nil
 }
 
+// UnmarshalJSON implements the [encoding/json.Unmarshaler] interface.
 func (n *Numeric) UnmarshalJSON(src []byte) error {
 	if bytes.Equal(src, []byte(`null`)) {
 		*n = Numeric{}
@@ -252,11 +378,25 @@ func (n *Numeric) UnmarshalJSON(src []byte) error {
 		*n = Numeric{NaN: true, Valid: true}
 		return nil
 	}
-	return scanPlanTextAnyToNumericScanner{}.Scan(src, n)
+	if bytes.Equal(src, []byte(`"Infinity"`)) {
+		*n = Numeric{InfinityModifier: Infinity, Valid: true}
+		return nil
+	}
+	if bytes.Equal(src, []byte(`"-Infinity"`)) {
+		*n = Numeric{InfinityModifier: NegativeInfinity, Valid: true}
+		return nil
+	}
+	// JSON numbers may use scientific notation even when the producer did not
+	// write it that way: encoding/json emits 1e+21 for float64(1e21).
+	return n.ScanScientific(string(src))
 }
 
 // numberString returns a string of the number. undefined if NaN, infinite, or NULL
 func (n Numeric) numberTextBytes() []byte {
+	if n.Int == nil {
+		return []byte("0")
+	}
+
 	intStr := n.Int.String()
 
 	buf := &bytes.Buffer{}
@@ -267,16 +407,17 @@ func (n Numeric) numberTextBytes() []byte {
 	}
 
 	exp := int(n.Exp)
-	if exp > 0 {
+	switch {
+	case exp > 0:
 		buf.WriteString(intStr)
-		for i := 0; i < exp; i++ {
+		for range exp {
 			buf.WriteByte('0')
 		}
-	} else if exp < 0 {
+	case exp < 0:
 		if len(intStr) <= -exp {
 			buf.WriteString("0.")
 			leadingZeros := -exp - len(intStr)
-			for i := 0; i < leadingZeros; i++ {
+			for range leadingZeros {
 				buf.WriteByte('0')
 			}
 			buf.WriteString(intStr)
@@ -286,7 +427,7 @@ func (n Numeric) numberTextBytes() []byte {
 			buf.WriteByte('.')
 			buf.WriteString(intStr[dpPos:])
 		}
-	} else {
+	default:
 		buf.WriteString(intStr)
 	}
 
@@ -351,11 +492,12 @@ func (encodePlanNumericCodecBinaryFloat64Valuer) Encode(value any, buf []byte) (
 		return nil, nil
 	}
 
-	if math.IsNaN(n.Float64) {
+	switch {
+	case math.IsNaN(n.Float64):
 		return encodeNumericBinary(Numeric{NaN: true, Valid: true}, buf)
-	} else if math.IsInf(n.Float64, 1) {
+	case math.IsInf(n.Float64, 1):
 		return encodeNumericBinary(Numeric{InfinityModifier: Infinity, Valid: true}, buf)
-	} else if math.IsInf(n.Float64, -1) {
+	case math.IsInf(n.Float64, -1):
 		return encodeNumericBinary(Numeric{InfinityModifier: NegativeInfinity, Valid: true}, buf)
 	}
 	num, exp, err := parseNumericString(strconv.FormatFloat(n.Float64, 'f', -1, 64))
@@ -386,27 +528,38 @@ func encodeNumericBinary(n Numeric, buf []byte) (newBuf []byte, err error) {
 		return nil, nil
 	}
 
-	if n.NaN {
+	switch {
+	case n.NaN:
 		buf = pgio.AppendUint64(buf, pgNumericNaN)
 		return buf, nil
-	} else if n.InfinityModifier == Infinity {
+	case n.InfinityModifier == Infinity:
 		buf = pgio.AppendUint64(buf, pgNumericPosInf)
 		return buf, nil
-	} else if n.InfinityModifier == NegativeInfinity {
+	case n.InfinityModifier == NegativeInfinity:
 		buf = pgio.AppendUint64(buf, pgNumericNegInf)
 		return buf, nil
 	}
 
 	var sign int16
-	if n.Int.Cmp(big0) < 0 {
+	if n.Int != nil && n.Int.Sign() < 0 {
 		sign = 16384
+	}
+
+	// The binary format stores ndigits as uint16 and weight and dscale as int16,
+	// so values that do not fit must be rejected rather than silently truncated.
+	// Exp maps directly onto dscale, so check it before doing any big.Int work: a very
+	// negative exponent would otherwise build an enormous divisor below.
+	if n.Exp < -math.MaxInt16 {
+		return nil, fmt.Errorf("cannot encode numeric: exponent %d is out of range", n.Exp)
 	}
 
 	absInt := &big.Int{}
 	wholePart := &big.Int{}
 	fracPart := &big.Int{}
 	remainder := &big.Int{}
-	absInt.Abs(n.Int)
+	if n.Int != nil {
+		absInt.Abs(n.Int)
+	}
 
 	// Normalize absInt and exp to where exp is always a multiple of 4. This makes
 	// converting to 16-bit base 10,000 digits easier.
@@ -427,7 +580,7 @@ func encodeNumericBinary(n Numeric, buf []byte) (newBuf []byte, err error) {
 
 	if exp < 0 {
 		divisor := &big.Int{}
-		divisor.Exp(big10, big.NewInt(int64(-exp)), nil)
+		divisor.Exp(big10, big.NewInt(-int64(exp)), nil)
 		wholePart.DivMod(absInt, divisor, fracPart)
 		fracPart.Add(fracPart, divisor)
 	} else {
@@ -436,30 +589,37 @@ func encodeNumericBinary(n Numeric, buf []byte) (newBuf []byte, err error) {
 
 	var wholeDigits, fracDigits []int16
 
-	for wholePart.Cmp(big0) != 0 {
+	for wholePart.Sign() != 0 {
 		wholePart.DivMod(wholePart, bigNBase, remainder)
 		wholeDigits = append(wholeDigits, int16(remainder.Int64()))
 	}
 
-	if fracPart.Cmp(big0) != 0 {
+	if fracPart.Sign() != 0 {
 		for fracPart.Cmp(big1) != 0 {
 			fracPart.DivMod(fracPart, bigNBase, remainder)
 			fracDigits = append(fracDigits, int16(remainder.Int64()))
 		}
 	}
 
-	buf = pgio.AppendInt16(buf, int16(len(wholeDigits)+len(fracDigits)))
+	ndigits := len(wholeDigits) + len(fracDigits)
+	if ndigits > math.MaxUint16 {
+		return nil, fmt.Errorf("cannot encode numeric: %d digits is out of range", ndigits)
+	}
+	buf = pgio.AppendUint16(buf, uint16(ndigits))
 
-	var weight int16
+	var weight int64
 	if len(wholeDigits) > 0 {
-		weight = int16(len(wholeDigits) - 1)
+		weight = int64(len(wholeDigits) - 1)
 		if exp > 0 {
-			weight += int16(exp / 4)
+			weight += int64(exp) / 4
 		}
 	} else {
-		weight = int16(exp/4) - 1 + int16(len(fracDigits))
+		weight = int64(exp)/4 - 1 + int64(len(fracDigits))
 	}
-	buf = pgio.AppendInt16(buf, weight)
+	if weight > math.MaxInt16 || weight < math.MinInt16 {
+		return nil, fmt.Errorf("cannot encode numeric: exponent %d is out of range", n.Exp)
+	}
+	buf = pgio.AppendInt16(buf, int16(weight))
 
 	buf = pgio.AppendInt16(buf, sign)
 
@@ -503,14 +663,15 @@ func (encodePlanNumericCodecTextFloat64Valuer) Encode(value any, buf []byte) (ne
 		return nil, nil
 	}
 
-	if math.IsNaN(n.Float64) {
+	switch {
+	case math.IsNaN(n.Float64):
 		buf = append(buf, "NaN"...)
-	} else if math.IsInf(n.Float64, 1) {
+	case math.IsInf(n.Float64, 1):
 		buf = append(buf, "Infinity"...)
-	} else if math.IsInf(n.Float64, -1) {
+	case math.IsInf(n.Float64, -1):
 		buf = append(buf, "-Infinity"...)
-	} else {
-		buf = append(buf, strconv.FormatFloat(n.Float64, 'f', -1, 64)...)
+	default:
+		buf = strconv.AppendFloat(buf, n.Float64, 'f', -1, 64)
 	}
 	return buf, nil
 }
@@ -527,7 +688,7 @@ func (encodePlanNumericCodecTextInt64Valuer) Encode(value any, buf []byte) (newB
 		return nil, nil
 	}
 
-	buf = append(buf, strconv.FormatInt(n.Int64, 10)...)
+	buf = strconv.AppendInt(buf, n.Int64, 10)
 	return buf, nil
 }
 
@@ -536,13 +697,14 @@ func encodeNumericText(n Numeric, buf []byte) (newBuf []byte, err error) {
 		return nil, nil
 	}
 
-	if n.NaN {
+	switch {
+	case n.NaN:
 		buf = append(buf, "NaN"...)
 		return buf, nil
-	} else if n.InfinityModifier == Infinity {
+	case n.InfinityModifier == Infinity:
 		buf = append(buf, "Infinity"...)
 		return buf, nil
-	} else if n.InfinityModifier == NegativeInfinity {
+	case n.InfinityModifier == NegativeInfinity:
 		buf = append(buf, "-Infinity"...)
 		return buf, nil
 	}
@@ -553,7 +715,6 @@ func encodeNumericText(n Numeric, buf []byte) (newBuf []byte, err error) {
 }
 
 func (NumericCodec) PlanScan(m *Map, oid uint32, format int16, target any) ScanPlan {
-
 	switch format {
 	case BinaryFormatCode:
 		switch target.(type) {
@@ -573,7 +734,7 @@ func (NumericCodec) PlanScan(m *Map, oid uint32, format int16, target any) ScanP
 		case Float64Scanner:
 			return scanPlanTextAnyToFloat64Scanner{}
 		case Int64Scanner:
-			return scanPlanTextAnyToInt64Scanner{}
+			return scanPlanTextNumericToInt64Scanner{}
 		}
 	}
 
@@ -583,47 +744,46 @@ func (NumericCodec) PlanScan(m *Map, oid uint32, format int16, target any) ScanP
 type scanPlanBinaryNumericToNumericScanner struct{}
 
 func (scanPlanBinaryNumericToNumericScanner) Scan(src []byte, dst any) error {
-	scanner := (dst).(NumericScanner)
+	scanner := dst.(NumericScanner)
 
 	if src == nil {
 		return scanner.ScanNumeric(Numeric{})
 	}
 
-	if len(src) < 8 {
-		return fmt.Errorf("numeric incomplete %v", src)
+	r := pgio.NewReader(src)
+
+	ndigits := r.Uint16()
+	weight := r.Int16()
+	sign := r.Uint16()
+	dscale := r.Int16()
+	if err := r.Err(); err != nil {
+		return fmt.Errorf("numeric incomplete: %w", err)
 	}
 
-	rp := 0
-	ndigits := binary.BigEndian.Uint16(src[rp:])
-	rp += 2
-	weight := int16(binary.BigEndian.Uint16(src[rp:]))
-	rp += 2
-	sign := binary.BigEndian.Uint16(src[rp:])
-	rp += 2
-	dscale := int16(binary.BigEndian.Uint16(src[rp:]))
-	rp += 2
-
-	if sign == pgNumericNaNSign {
+	switch sign {
+	case pgNumericNaNSign:
 		return scanner.ScanNumeric(Numeric{NaN: true, Valid: true})
-	} else if sign == pgNumericPosInfSign {
+	case pgNumericPosInfSign:
 		return scanner.ScanNumeric(Numeric{InfinityModifier: Infinity, Valid: true})
-	} else if sign == pgNumericNegInfSign {
+	case pgNumericNegInfSign:
 		return scanner.ScanNumeric(Numeric{InfinityModifier: NegativeInfinity, Valid: true})
 	}
 
 	if ndigits == 0 {
-		return scanner.ScanNumeric(Numeric{Int: big.NewInt(0), Valid: true})
+		// Keep the display scale so 0.00 does not come back as 0, as for non-zero values.
+		return scanner.ScanNumeric(Numeric{Int: big.NewInt(0), Exp: -int32(max(dscale, 0)), Valid: true})
 	}
 
-	if len(src[rp:]) < int(ndigits)*2 {
+	if r.Remaining() < int(ndigits)*2 {
 		return fmt.Errorf("numeric incomplete %v", src)
 	}
 
 	accum := &big.Int{}
 
-	for i := 0; i < int(ndigits+3)/4; i++ {
-		int64accum, bytesRead, digitsRead := nbaseDigitsToInt64(src[rp:])
-		rp += bytesRead
+	// int(ndigits) before the addition: ndigits is a uint16, so ndigits+3
+	// would wrap for counts above 65532 and skip the loop entirely.
+	for i := 0; i < (int(ndigits)+3)/4; i++ {
+		int64accum, digitsRead := nbaseDigitsToInt64(r, int(ndigits)-i*4)
 
 		if i > 0 {
 			var mul *big.Int
@@ -645,38 +805,39 @@ func (scanPlanBinaryNumericToNumericScanner) Scan(src []byte, dst any) error {
 		accum.Add(accum, big.NewInt(int64accum))
 	}
 
+	if err := r.Finish(); err != nil {
+		return fmt.Errorf("numeric: %w", err)
+	}
+
 	exp := (int32(weight) - int32(ndigits) + 1) * 4
 
+	// Scale by a power of ten in one operation. Doing it one digit at a time is quadratic
+	// in the length of the result, and a 10-byte value such as 1.5e131071 (weight 32767,
+	// dscale 1) needs over 131,000 digits of scaling.
 	if dscale > 0 {
-		fracNBaseDigits := int16(int32(ndigits) - int32(weight) - 1)
+		fracNBaseDigits := int(ndigits) - int(weight) - 1
 		fracDecimalDigits := fracNBaseDigits * 4
+		dscaleInt := int(dscale)
 
-		if dscale > fracDecimalDigits {
-			multCount := int(dscale - fracDecimalDigits)
-			for i := 0; i < multCount; i++ {
-				accum.Mul(accum, big10)
-				exp--
+		if dscaleInt > fracDecimalDigits {
+			multCount := dscaleInt - fracDecimalDigits
+			accum.Mul(accum, bigPow10(multCount))
+			exp -= int32(multCount)
+		} else if dscaleInt < fracDecimalDigits {
+			divCount := fracDecimalDigits - dscaleInt
+			if divCount >= int(ndigits)*4 {
+				// accum has at most ndigits*4 decimal digits, so the quotient is 0. Skip
+				// building a power of ten that may be far larger than accum.
+				accum.SetInt64(0)
+			} else {
+				accum.Quo(accum, bigPow10(divCount))
 			}
-		} else if dscale < fracDecimalDigits {
-			divCount := int(fracDecimalDigits - dscale)
-			for i := 0; i < divCount; i++ {
-				accum.Div(accum, big10)
-				exp++
-			}
+			exp += int32(divCount)
 		}
 	}
 
-	reduced := &big.Int{}
-	remainder := &big.Int{}
-	if exp >= 0 {
-		for {
-			reduced.DivMod(accum, big10, remainder)
-			if remainder.Cmp(big0) != 0 {
-				break
-			}
-			accum.Set(reduced)
-			exp++
-		}
+	if exp >= 0 && accum.Sign() != 0 {
+		exp += int32(trimTrailingDecimalZeros(accum))
 	}
 
 	if sign != 0 {
@@ -689,7 +850,7 @@ func (scanPlanBinaryNumericToNumericScanner) Scan(src []byte, dst any) error {
 type scanPlanBinaryNumericToFloat64Scanner struct{}
 
 func (scanPlanBinaryNumericToFloat64Scanner) Scan(src []byte, dst any) error {
-	scanner := (dst).(Float64Scanner)
+	scanner := dst.(Float64Scanner)
 
 	if src == nil {
 		return scanner.ScanFloat64(Float8{})
@@ -713,7 +874,7 @@ func (scanPlanBinaryNumericToFloat64Scanner) Scan(src []byte, dst any) error {
 type scanPlanBinaryNumericToInt64Scanner struct{}
 
 func (scanPlanBinaryNumericToInt64Scanner) Scan(src []byte, dst any) error {
-	scanner := (dst).(Int64Scanner)
+	scanner := dst.(Int64Scanner)
 
 	if src == nil {
 		return scanner.ScanInt64(Int8{})
@@ -726,6 +887,12 @@ func (scanPlanBinaryNumericToInt64Scanner) Scan(src []byte, dst any) error {
 		return err
 	}
 
+	return scanNumericToInt64Scanner(&n, scanner)
+}
+
+// scanNumericToInt64Scanner scans n, which must be valid, into scanner. It returns an error if n is not a whole number in
+// the range of int64.
+func scanNumericToInt64Scanner(n *Numeric, scanner Int64Scanner) error {
 	bigInt, err := n.toBigInt()
 	if err != nil {
 		return err
@@ -741,7 +908,7 @@ func (scanPlanBinaryNumericToInt64Scanner) Scan(src []byte, dst any) error {
 type scanPlanBinaryNumericToTextScanner struct{}
 
 func (scanPlanBinaryNumericToTextScanner) Scan(src []byte, dst any) error {
-	scanner := (dst).(TextScanner)
+	scanner := dst.(TextScanner)
 
 	if src == nil {
 		return scanner.ScanText(Text{})
@@ -762,29 +929,76 @@ func (scanPlanBinaryNumericToTextScanner) Scan(src []byte, dst any) error {
 	return scanner.ScanText(Text{String: string(sbuf), Valid: true})
 }
 
+// parseNumericInfinityModifier parses the spellings PostgreSQL accepts for a
+// numeric infinity: "inf" or "infinity" (case-insensitive) with an optional
+// leading sign. It returns false if str is not an infinity spelling.
+func parseNumericInfinityModifier(str string) (InfinityModifier, bool) {
+	modifier := Infinity
+	if len(str) > 0 && (str[0] == '+' || str[0] == '-') {
+		if str[0] == '-' {
+			modifier = NegativeInfinity
+		}
+		str = str[1:]
+	}
+
+	if strings.EqualFold(str, "inf") || strings.EqualFold(str, "infinity") {
+		return modifier, true
+	}
+
+	return Finite, false
+}
+
 type scanPlanTextAnyToNumericScanner struct{}
 
 func (scanPlanTextAnyToNumericScanner) Scan(src []byte, dst any) error {
-	scanner := (dst).(NumericScanner)
+	scanner := dst.(NumericScanner)
 
 	if src == nil {
 		return scanner.ScanNumeric(Numeric{})
 	}
 
-	if string(src) == "NaN" {
+	// PostgreSQL accepts the special values case-insensitively. NaN does not
+	// allow a sign, while the infinity values accept "inf" or "infinity" with
+	// an optional sign.
+	str := string(src)
+	if strings.EqualFold(str, "NaN") {
 		return scanner.ScanNumeric(Numeric{NaN: true, Valid: true})
-	} else if string(src) == "Infinity" {
-		return scanner.ScanNumeric(Numeric{InfinityModifier: Infinity, Valid: true})
-	} else if string(src) == "-Infinity" {
-		return scanner.ScanNumeric(Numeric{InfinityModifier: NegativeInfinity, Valid: true})
 	}
 
-	num, exp, err := parseNumericString(string(src))
+	if modifier, ok := parseNumericInfinityModifier(str); ok {
+		return scanner.ScanNumeric(Numeric{InfinityModifier: modifier, Valid: true})
+	}
+
+	num, exp, err := parseNumericString(str)
 	if err != nil {
 		return err
 	}
 
 	return scanner.ScanNumeric(Numeric{Int: num, Exp: exp, Valid: true})
+}
+
+type scanPlanTextNumericToInt64Scanner struct{}
+
+func (scanPlanTextNumericToInt64Scanner) Scan(src []byte, dst any) error {
+	scanner := dst.(Int64Scanner)
+
+	if src == nil {
+		return scanner.ScanInt64(Int8{})
+	}
+
+	// Avoid the cost of a Numeric when there is no decimal point.
+	if n, err := strconv.ParseInt(string(src), 10, 64); err == nil {
+		return scanner.ScanInt64(Int8{Int64: n, Valid: true})
+	}
+
+	var n Numeric
+
+	err := scanPlanTextAnyToNumericScanner{}.Scan(src, &n)
+	if err != nil {
+		return err
+	}
+
+	return scanNumericToInt64Scanner(&n, scanner)
 }
 
 func (c NumericCodec) DecodeDatabaseSQLValue(m *Map, oid uint32, format int16, src []byte) (driver.Value, error) {
