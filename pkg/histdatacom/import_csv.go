@@ -42,6 +42,7 @@ func importFromCSV(instrument, file string, tickChan chan tick.Tick) {
 
 	// DateTime Stamp;Bar OPEN Bid Quote;Bar HIGH Bid Quote;Bar LOW Bid Quote;Bar CLOSE Bid Quote;Volume
 	r := csv.NewReader(csvFile)
+	r.FieldsPerRecord = -1 // checked below, a broken line must not stop the import
 	var tmp decimal.Decimal
 	for {
 		record, err := r.Read()
@@ -57,6 +58,10 @@ func importFromCSV(instrument, file string, tickChan chan tick.Tick) {
 		}
 
 		timeStr := record[0]
+		if len(timeStr) < 3 {
+			clog.Warn("Ignoring malformed line", "record", record)
+			continue
+		}
 		datetime, err := time.ParseInLocation("20060102 150405", timeStr[0:len(timeStr)-3], loc)
 		if err != nil {
 			clog.Warn("cannot parse time", "error", err, "time", timeStr)

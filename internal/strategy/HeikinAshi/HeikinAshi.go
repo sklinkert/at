@@ -67,10 +67,6 @@ func (ha *HeikinAshi) OnTick(currentTick tick.Tick) {
 func (ha *HeikinAshi) OnCandle(closedCandles []*ohlc.OHLC) (toOpen, toClose []broker.Order, toClosePositions []broker.Position) {
 	closedCandle := closedCandles[len(closedCandles)-1]
 
-	if ha.GetCandleDuration() == time.Hour*24 && closedCandle.Start.Weekday() == time.Sunday {
-		return
-	}
-
 	if ha.candlesReceived {
 		ha.volaTracker.AddOHLC(closedCandle)
 		ha.sma.Insert(closedCandle)

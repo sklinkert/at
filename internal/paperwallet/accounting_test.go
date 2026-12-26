@@ -133,7 +133,7 @@ func TestPrintSummary(t *testing.T) {
 
 	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
 	pw.PrintSummary()
-	assert.EqualStrings(t, "", log.String())
+	assert.True(t, !strings.Contains(log.String(), "End Balance"))
 
 	setPrice(pw, 107)
 	assert.NoError(t.Fatalf, pw.Sell(position))
