@@ -6,7 +6,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/lfritz/env"
+	"github.com/sklinkert/at/internal/env"
 	"github.com/sklinkert/at/pkg/histdatacom"
 	"github.com/sklinkert/at/pkg/ohlc"
 	"github.com/sklinkert/at/pkg/tick"
@@ -31,17 +31,17 @@ var conf struct {
 func main() {
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	var c = make(chan tick.Tick)
-	var e = env.New()
+	var e env.Reader
 	var csvFiles []string
 	var instrument string
-	e.List("IMPORT_HISTDATA_CSV_FILES", &csvFiles, ",", "Import CSV files from histdata.com")
-	e.String("INSTRUMENT", &instrument, "Instrument name e.g. EURUSD")
-	e.OptionalString("DB_HOST", &conf.dbHost, "", "DB host")
-	e.OptionalString("DB_USER", &conf.dbUser, "guest", "DB user")
-	e.OptionalString("DB_PASSWORD", &conf.dbPassword, "guest", "DB password")
-	e.OptionalString("DB_NAME", &conf.dbName, "guest", "DB name")
-	e.OptionalInt("DB_PORT", &conf.dbPort, 25060, "DB port")
-	if err := e.Load(); err != nil {
+	csvFiles = e.RequiredList("IMPORT_HISTDATA_CSV_FILES")
+	instrument = e.RequiredString("INSTRUMENT")
+	conf.dbHost = e.String("DB_HOST", "")
+	conf.dbUser = e.String("DB_USER", "guest")
+	conf.dbPassword = e.String("DB_PASSWORD", "guest")
+	conf.dbName = e.String("DB_NAME", "guest")
+	conf.dbPort = e.Int("DB_PORT", 25060)
+	if err := e.Err(); err != nil {
 		fatal("env loading failed", err)
 	}
 

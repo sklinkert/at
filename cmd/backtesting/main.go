@@ -6,11 +6,11 @@ import (
 	"os"
 	"time"
 
-	"github.com/lfritz/env"
 	"github.com/shopspring/decimal"
 	"github.com/sklinkert/at/internal/broker/backtest"
 	chart "github.com/sklinkert/at/internal/chart"
 	"github.com/sklinkert/at/internal/chart/amcharts"
+	"github.com/sklinkert/at/internal/env"
 	"github.com/sklinkert/at/internal/paperwallet"
 	"github.com/sklinkert/at/internal/storage"
 	"github.com/sklinkert/at/internal/strategy"
@@ -70,23 +70,23 @@ func main() {
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: lvl})))
 
 	var err error
-	var e = env.New()
-	e.Flag("DEBUG", &conf.debug, "Enable debug logging")
-	e.Flag("PERFORMANCE_DATA", &conf.gatherPerformanceData, "Gather performance data and print as CSV")
-	e.Flag("CHECK_BALANCE", &conf.checkBalance, "Reject orders that the balance cannot pay for")
-	e.OptionalList("IMPORT_HISTDATA_CSV_FILES", &conf.importHistDataCSVFiles, ",", []string{}, "Import CSV files from histdata.com")
-	e.OptionalString("PRICE_SOURCE", &conf.priceSource, "LOCAL_DB", "Price source for backtesting. E.g. 'PATTERN_TRADING'")
-	e.OptionalString("PRICE_DB_FILE", &conf.priceDBFile, "/data/EURUSD/db", "SQLite DB file for price data (OHLCs)")
-	e.OptionalString("INSTRUMENT", &conf.instrument, "CS.D.EURUSD.MINI.IP", "instrument to trade")
-	e.OptionalString("BROKER", &conf.broker, BrokerBacktest, "Broker backend")
-	e.OptionalString("STRATEGY", &conf.strategyName, strategy.NameRSI, "strategy to be executed")
-	e.OptionalString("CANDLE_DURATION", &conf.candleDuration, "60m", "Duration for OHLC candle")
-	e.OptionalInt("YEAR_FROM", &conf.yearFrom, 1970, "Backtesting beginning year")
-	e.OptionalInt("YEAR_TO", &conf.yearTo, 2022, "Backtesting end year")
-	e.OptionalInt("MONTH_FROM", &conf.monthFrom, 1, "Backtesting beginning month")
-	e.OptionalInt("MONTH_TO", &conf.monthTo, 12, "Backtesting end month")
+	var e env.Reader
+	conf.debug = e.Bool("DEBUG")
+	conf.gatherPerformanceData = e.Bool("PERFORMANCE_DATA")
+	conf.checkBalance = e.Bool("CHECK_BALANCE")
+	conf.importHistDataCSVFiles = e.List("IMPORT_HISTDATA_CSV_FILES")
+	conf.priceSource = e.String("PRICE_SOURCE", "LOCAL_DB")
+	conf.priceDBFile = e.String("PRICE_DB_FILE", "/data/EURUSD/db")
+	conf.instrument = e.String("INSTRUMENT", "CS.D.EURUSD.MINI.IP")
+	conf.broker = e.String("BROKER", BrokerBacktest)
+	conf.strategyName = e.String("STRATEGY", strategy.NameRSI)
+	conf.candleDuration = e.String("CANDLE_DURATION", "60m")
+	conf.yearFrom = e.Int("YEAR_FROM", 1970)
+	conf.yearTo = e.Int("YEAR_TO", 2022)
+	conf.monthFrom = e.Int("MONTH_FROM", 1)
+	conf.monthTo = e.Int("MONTH_TO", 12)
 
-	if err := e.Load(); err != nil {
+	if err := e.Err(); err != nil {
 		fatal("env loading failed", err)
 	}
 	if conf.debug {
