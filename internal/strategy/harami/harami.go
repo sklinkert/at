@@ -87,9 +87,7 @@ func (d *Harami) OnPosition(_ []broker.Position, _ []broker.Position) {}
 
 func (d *Harami) OnOrder(_ []broker.Order) {}
 
-func (d *Harami) OnTick(_ tick.Tick) (toOpen, toClose []broker.Order, toClosePositions []broker.Position) {
-	return
-}
+func (d *Harami) OnTick(_ tick.Tick) {}
 
 func (h *Harami) OnCandle(closedCandles []*ohlc.OHLC) (toOpen, toClose []broker.Order, toClosePositions []broker.Position) {
 	var closedCandle = closedCandles[len(closedCandles)-1]

@@ -107,9 +107,7 @@ func (d *LowCandle) noTradingPeriod(now time.Time) bool {
 	return false
 }
 
-func (d *LowCandle) OnTick(_ tick.Tick) (toOpen, toClose []broker.Order, toClosePositions []broker.Position) {
-	return
-}
+func (d *LowCandle) OnTick(_ tick.Tick) {}
 
 func (d *LowCandle) OnCandle(closedCandles []*ohlc.OHLC) (toOpen []broker.Order, toClose []broker.Order, toClosePositions []broker.Position) {
 	closedCandle := closedCandles[len(closedCandles)-1]

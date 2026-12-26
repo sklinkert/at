@@ -86,9 +86,7 @@ func (d *Doji) OnCandle([]*ohlc.OHLC) (toOpen []broker.Order, toClose []broker.O
 	return
 }
 
-func (d *Doji) OnTick(_ tick.Tick) (toOpen, toClose []broker.Order, toClosePositions []broker.Position) {
-	return
-}
+func (d *Doji) OnTick(_ tick.Tick) {}
 
 func (d *Doji) GetWarmUpCandleAmount() uint {
 	return 1

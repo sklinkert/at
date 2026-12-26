@@ -32,9 +32,9 @@ type slowStrategy struct {
 	orderTimes  []time.Time
 }
 
-func (s *slowStrategy) OnTick(currentTick tick.Tick) (toOpen, toClose []broker.Order, toClosePositions []broker.Position) {
+func (s *slowStrategy) OnTick(currentTick tick.Tick) {
 	s.currentTick = currentTick
-	return s.Strategy.OnTick(currentTick)
+	s.Strategy.OnTick(currentTick)
 }
 
 func (s *slowStrategy) OnCandle(closedCandles []*ohlc.OHLC) (toOpen, toClose []broker.Order, toClosePositions []broker.Position) {

@@ -75,9 +75,7 @@ func (d *RSI) OnOrder(openOrders []broker.Order) {
 	d.openOrders = openOrders
 }
 
-func (d *RSI) OnTick(_ tick.Tick) (toOpen, toClose []broker.Order, toClosePositions []broker.Position) {
-	return
-}
+func (d *RSI) OnTick(_ tick.Tick) {}
 
 func (d *RSI) OnCandle(closedCandles []*ohlc.OHLC) (toOpen, toClose []broker.Order, toClosePositions []broker.Position) {
 	closedCandle := closedCandles[len(closedCandles)-1]

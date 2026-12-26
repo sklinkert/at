@@ -57,9 +57,8 @@ func (ha *HeikinAshi) OnWarmUpCandle(_ *ohlc.OHLC) {}
 func (ha *HeikinAshi) OnPosition(_ []broker.Position, _ []broker.Position) {}
 func (ha *HeikinAshi) OnOrder(_ []broker.Order)                            {}
 
-func (ha *HeikinAshi) OnTick(currentTick tick.Tick) (toOpen, toClose []broker.Order, toClosePositions []broker.Position) {
+func (ha *HeikinAshi) OnTick(currentTick tick.Tick) {
 	ha.currentTick = currentTick
-	return
 }
 
 func (ha *HeikinAshi) OnCandle(closedCandles []*ohlc.OHLC) (toOpen, toClose []broker.Order, toClosePositions []broker.Position) {

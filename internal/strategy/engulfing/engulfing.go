@@ -99,9 +99,7 @@ func (d *Engulfing) noTradingPeriod(now time.Time) bool {
 	return false
 }
 
-func (d *Engulfing) OnTick(_ tick.Tick) (toOpen, toClose []broker.Order, toClosePositions []broker.Position) {
-	return
-}
+func (d *Engulfing) OnTick(_ tick.Tick) {}
 
 func (d *Engulfing) OnCandle(closedCandles []*ohlc.OHLC) (toOpen []broker.Order, toClose []broker.Order, toClosePositions []broker.Position) {
 	var closedCandle = closedCandles[len(closedCandles)-1]

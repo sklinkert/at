@@ -42,9 +42,7 @@ func (s *fakeStrategy) OnWarmUpCandle(candle *ohlc.OHLC) {
 }
 func (s *fakeStrategy) OnOrder([]broker.Order)                          {}
 func (s *fakeStrategy) OnPosition([]broker.Position, []broker.Position) {}
-func (s *fakeStrategy) OnTick(tick.Tick) (toOpen, toClose []broker.Order, toClosePositions []broker.Position) {
-	return
-}
+func (s *fakeStrategy) OnTick(tick.Tick)                                {}
 func (s *fakeStrategy) OnCandle([]*ohlc.OHLC) (toOpen, toClose []broker.Order, toClosePositions []broker.Position) {
 	return
 }
