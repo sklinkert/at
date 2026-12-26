@@ -7,4 +7,4 @@ unleash:
   timeout-max: 30s
   threshold:
     # Percent of mutants in tested code that the tests must catch. Raise it with every test PR; the goal is 85.
-    efficacy: 55
+    efficacy: 71

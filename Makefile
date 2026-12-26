@@ -9,7 +9,7 @@ GREMLINS ?= gremlins
 GREMLINS_VERSION := v0.10.2
 
 # Raise it with every test PR; the goal is 85.
-COVERAGE_MIN := 51
+COVERAGE_MIN := 55
 # Entry points and live broker connections are excluded, as in .gremlins.yaml.
 COVERAGE_PACKAGES = $(shell $(GO) list ./... | grep -vE '/cmd/|/internal/broker/(ig|coinbase)$$')
 comma := ,
