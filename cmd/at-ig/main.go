@@ -12,7 +12,6 @@ import (
 	"github.com/sklinkert/at/internal/storage"
 	"github.com/sklinkert/at/internal/strategy"
 	heikinashi "github.com/sklinkert/at/internal/strategy/HeikinAshi"
-	"github.com/sklinkert/at/internal/strategy/doji"
 	"github.com/sklinkert/at/internal/strategy/lowcandle"
 	"github.com/sklinkert/at/internal/strategy/rsi"
 	"github.com/sklinkert/at/internal/strategy/rsiadx"
@@ -125,8 +124,6 @@ func main() {
 
 	var strategyBackend strategy.Strategy
 	switch conf.strategyName {
-	case strategy.NameDOJI:
-		strategyBackend = doji.New(conf.instrument)
 	case strategy.NameHeikinAshi:
 		strategyBackend = heikinashi.New(conf.instrument)
 	case strategy.NameScalper:

@@ -8,7 +8,6 @@ import (
 )
 
 const (
-	NameDOJI       = "doji"
 	NameHeikinAshi = "heikinashi"
 	NameScalper    = "scalper"
 	NameStochRSI   = "stochrsi"
