@@ -1,0 +1,10 @@
+# Mutation testing: https://gremlins.dev
+unleash:
+  # Entry points and live broker connections are excluded, as in COVERAGE_PACKAGES (Makefile).
+  exclude-files:
+    - ^cmd/
+    - ^internal/broker/(ig|coinbase)/
+  timeout-max: 30s
+  threshold:
+    # Percent of mutants in tested code that the tests must catch. Raise it with every test PR; the goal is 85.
+    efficacy: 55

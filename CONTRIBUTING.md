@@ -15,6 +15,8 @@ A [`Makefile`](Makefile) wraps the everyday commands:
 ```sh
 make build   # compile all packages
 make test    # go test -race -cover ./...
+make cover   # tests, fails if coverage is below the minimum
+make mutation  # mutation tests; run `make install-gremlins` once before
 make vet     # go vet ./...
 make fmt     # gofmt -w on all Go sources
 make lint    # golangci-lint run
@@ -22,7 +24,9 @@ make tidy    # go mod tidy && go mod vendor
 make docker  # build the Docker image
 ```
 
-Before opening a pull request, make sure `make build`, `make test`, and `make lint` all pass. CI runs the same checks.
+Before opening a pull request, make sure `make build`, `make cover`, `make mutation`, and `make lint` all pass. CI runs the same checks.
+
+The minimums for coverage (`COVERAGE_MIN` in the `Makefile`) and mutation testing (`.gremlins.yaml`) may only go up. The goal for both is 85%.
 
 ## Project layout
 

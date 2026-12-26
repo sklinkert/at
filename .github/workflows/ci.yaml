@@ -28,8 +28,25 @@ jobs:
       - name: Vet
         run: go vet ./...
 
-      - name: Test
-        run: go test -race -cover ./...
+      - name: Test and check coverage
+        run: make cover
+
+  mutation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+
+      - name: Install gremlins
+        run: make install-gremlins
+
+      - name: Mutation tests
+        run: make mutation
 
   lint:
     runs-on: ubuntu-latest
