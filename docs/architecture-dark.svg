@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 500" width="1200" height="500" role="img" aria-labelledby="t d" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif">
+<title id="t">Architecture of at</title>
+<desc id="d">The broker sends prices and positions to the trader. The trader sends candles and positions to the strategy, and the strategy returns orders. The trader executes them through the broker.</desc>
+<defs><marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#9198a1"/></marker></defs>
+<rect width="1200" height="500" fill="#0d1117"/>
+<rect x="40" y="60" width="270" height="130" rx="10" fill="#151b23" stroke="#3d444d" stroke-width="1.5"/>
+<text x="62" y="98" font-size="20" font-weight="600" fill="#f0f6fc">Broker</text>
+<text x="62" y="124" font-size="15" fill="#9198a1">IG, Coinbase, or</text>
+<text x="62" y="146" font-size="15" fill="#9198a1">historical prices (backtest)</text>
+<rect x="465" y="60" width="270" height="130" rx="10" fill="#121d2f" stroke="#4493f8" stroke-width="2"/>
+<text x="487" y="98" font-size="20" font-weight="600" fill="#f0f6fc">Trader</text>
+<text x="487" y="124" font-size="15" fill="#9198a1">Builds candles from prices,</text>
+<text x="487" y="146" font-size="15" fill="#9198a1">executes orders</text>
+<rect x="890" y="60" width="270" height="130" rx="10" fill="#12261e" stroke="#3fb950" stroke-width="2"/>
+<text x="912" y="98" font-size="20" font-weight="600" fill="#f0f6fc">Strategy</text>
+<text x="1138" y="98" font-size="14" font-weight="600" text-anchor="end" fill="#3fb950">your code</text>
+<text x="912" y="124" font-size="15" fill="#9198a1">Decides what to open</text>
+<text x="912" y="146" font-size="15" fill="#9198a1">and what to close</text>
+<path d="M318 110L457 110" stroke="#9198a1" stroke-width="2" fill="none" marker-end="url(#m)"/>
+<path d="M457 148L318 148" stroke="#9198a1" stroke-width="2" fill="none" marker-end="url(#m)"/>
+<text x="387.5" y="80" font-size="15" text-anchor="middle" fill="#f0f6fc">prices,</text>
+<text x="387.5" y="99" font-size="15" text-anchor="middle" fill="#f0f6fc">positions</text>
+<text x="387.5" y="171" font-size="15" text-anchor="middle" fill="#f0f6fc">orders</text>
+<path d="M743 110L882 110" stroke="#9198a1" stroke-width="2" fill="none" marker-end="url(#m)"/>
+<path d="M882 148L743 148" stroke="#9198a1" stroke-width="2" fill="none" marker-end="url(#m)"/>
+<text x="812.5" y="80" font-size="15" text-anchor="middle" fill="#f0f6fc">candles, ticks,</text>
+<text x="812.5" y="99" font-size="15" text-anchor="middle" fill="#f0f6fc">positions</text>
+<text x="812.5" y="171" font-size="15" text-anchor="middle" fill="#f0f6fc">orders</text>
+<rect x="40" y="290" width="270" height="90" rx="10" fill="#151b23" stroke="#3d444d" stroke-width="1.5"/>
+<text x="62" y="320" font-size="17" font-weight="600" fill="#f0f6fc">Paper wallet</text>
+<text x="62" y="346" font-size="15" fill="#9198a1">Simulated fills, fees, slippage</text>
+<rect x="465" y="290" width="270" height="70" rx="10" fill="#151b23" stroke="#3d444d" stroke-width="1.5"/>
+<text x="487" y="320" font-size="17" font-weight="600" fill="#f0f6fc">Storage</text>
+<text x="487" y="346" font-size="15" fill="#9198a1">Candles, ticks, results</text>
+<rect x="465" y="380" width="270" height="70" rx="10" fill="#151b23" stroke="#3d444d" stroke-width="1.5"/>
+<text x="487" y="410" font-size="17" font-weight="600" fill="#f0f6fc">Results</text>
+<text x="487" y="436" font-size="15" fill="#9198a1">Summary, CSV, charts</text>
+<rect x="890" y="290" width="270" height="70" rx="10" fill="#151b23" stroke="#3d444d" stroke-width="1.5"/>
+<text x="912" y="320" font-size="17" font-weight="600" fill="#f0f6fc">Indicators</text>
+<text x="912" y="346" font-size="15" fill="#9198a1">RSI, ADX, SMA, ATR, …</text>
+<rect x="890" y="380" width="270" height="70" rx="10" fill="#151b23" stroke="#3d444d" stroke-width="1.5"/>
+<text x="912" y="410" font-size="17" font-weight="600" fill="#f0f6fc">Environment overlay</text>
+<text x="912" y="436" font-size="15" fill="#9198a1">Adapts to volatility</text>
+<path d="M175.0 198L175.0 282" stroke="#9198a1" stroke-width="2" fill="none" marker-end="url(#m)"/>
+<text x="189.0" y="245" font-size="15" text-anchor="start" fill="#f0f6fc">backtest, Coinbase</text>
+<path d="M600.0 198L600.0 282" stroke="#9198a1" stroke-width="2" fill="none" marker-end="url(#m)"/>
+<text x="614.0" y="245" font-size="15" text-anchor="start" fill="#f0f6fc">saves</text>
+<path d="M1025.0 282L1025.0 198" stroke="#9198a1" stroke-width="2" fill="none" marker-end="url(#m)"/>
+<text x="1039.0" y="245" font-size="15" text-anchor="start" fill="#f0f6fc">signals</text>
+</svg>

@@ -48,7 +48,7 @@ The minimums for coverage (`COVERAGE_MIN` in the `Makefile`) and mutation testin
 
 ## Adding an indicator
 
-Implement the [`Indicator`](pkg/indicator/indicator.go) interface in a new package under `pkg/indicator/<name>`, and add tests. Existing indicators wrap [go-talib](https://github.com/markcheno/go-talib) and are good references.
+Implement the [`Indicator`](pkg/indicator/indicator.go) interface in a new package under `pkg/indicator/<name>`, and add tests. Existing indicators wrap [TA-Lib](https://pkg.go.dev/ta-lib.github.io/go) and are good references.
 
 ## Style
 

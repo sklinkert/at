@@ -1,91 +1,150 @@
 # Automated Trader (at)
 
 [![CI](https://github.com/sklinkert/at/actions/workflows/ci.yaml/badge.svg)](https://github.com/sklinkert/at/actions/workflows/ci.yaml)
-[![Go Report Card](https://goreportcard.com/badge/github.com/sklinkert/at)](https://goreportcard.com/report/github.com/sklinkert/at)
 [![Go Reference](https://pkg.go.dev/badge/github.com/sklinkert/at.svg)](https://pkg.go.dev/github.com/sklinkert/at)
 [![Go Version](https://img.shields.io/github/go-mod/go-version/sklinkert/at)](go.mod)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-A Go framework for building, backtesting, and running automated trading strategies against real broker APIs. It works for stocks, forex, and crypto, and any broker can be plugged in behind a small interface.
+A Go framework for building, backtesting, and running automated trading strategies for stocks, forex, and crypto.
 
-**This is a framework, not a ready-made trading bot.** The bundled strategies are illustrative examples, not profitable systems.
+You write the strategy. `at` feeds it with prices, executes its orders, and measures the result. The same strategy runs in a backtest, with simulated money, and against a real broker.
 
-```
- ticks / candles          decision            orders
- ───────────────▶  Strategy ────────▶  Trader ───────▶  Broker
-    (Trader)         (your logic)      (this repo)     (IG, Coinbase, …)
-```
+> **This is a framework, not a ready-made trading bot.** The bundled strategies are examples, not profitable systems.
 
-## Why use it
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/architecture-dark.svg">
+  <img alt="The broker sends prices and positions to the trader. The trader sends candles, ticks and positions to your strategy, and executes the orders it returns." src="docs/architecture-light.svg">
+</picture>
 
-- **Plug-in architecture** — brokers, strategies, and indicators are all small interfaces. Implement one, wire it in, done.
-- **Backtest before you risk money** — replay historical prices with configurable spreads and trading fees, then print a performance summary and equity curve.
-- **Paperwallet** — simulate fills for brokers without a sandbox, so you can dry-run against live prices.
+**Contents:** [Quick start](#quick-start) · [Write your own strategy](#write-your-own-strategy) · [Backtest your own data](#backtest-your-own-data) · [Trade live](#trade-live) · [Project layout](#project-layout)
 
 ## Quick start
 
-Runs a full backtest with **no external data source or account** — a small sample EUR/USD dataset ships in `examples/sample-data/`.
+You need Go 1.26 or newer. No account and no download of price data: a small EUR/USD sample is included.
 
 ```sh
-# 1. Import the sample tick data into a local SQLite DB (creates ./data/EURUSD.db)
-IMPORT_HISTDATA_CSV_FILES="examples/sample-data/EURUSD-2021-01.csv" \
-INSTRUMENT="EURUSD" \
+git clone https://github.com/sklinkert/at.git && cd at
+
+# 1. Import the sample prices into ./data/EURUSD.db
+IMPORT_HISTDATA_CSV_FILES="examples/sample-data/EURUSD-2021-01.csv" INSTRUMENT="EURUSD" \
   go run ./cmd/import-histdata
 
-# 2. Backtest the RSI strategy against it
-PRICE_SOURCE="LOCAL_DB" \
-PRICE_DB_FILE="./data/EURUSD.db" \
-INSTRUMENT="EURUSD" \
-STRATEGY="rsi" \
-CANDLE_DURATION="1m" \
-YEAR_FROM=2021 MONTH_FROM=1 YEAR_TO=2021 MONTH_TO=1 \
+# 2. Backtest the RSI strategy
+PRICE_DB_FILE="./data/EURUSD.db" INSTRUMENT="EURUSD" STRATEGY="rsi" CANDLE_DURATION="1m" \
+YEAR_FROM=2021 YEAR_TO=2021 \
   go run ./cmd/backtesting
 ```
 
-The backtest prints a trade-by-trade log and a summary (positions, win rate, performance in pips), writes `results/backtesting_result.csv`, and serves an interactive chart at `http://localhost:8080/chart`.
+You get a summary (shortened here):
 
-See [`.env.example`](.env.example) for every configuration variable and its default.
+```
+  Initial balance: 1000
+      End Balance: 999.741378091
+           Period: 04.01.2021 -> 05.01.2021
+  Total positions: 69 (33 long, 36 short)
+ Profit positions: 26 (37.68%)
+          Max win: 0.19% 0.00 (24.18 pips)
+         Max loss: -0.61% -0.01 (-77.44 pips)
+Total performance: -0.26 (-2586.22 pips)
+```
 
-## Supported brokers
+| Result | Where |
+|---|---|
+| Every trade as CSV | `results/backtesting_result.csv` |
+| Price chart with trades | <http://localhost:8080/chart> |
+| Equity curve | <http://localhost:8080/equity> |
 
-| Broker   | Demo account | Paperwallet trading | Real trading | Backtesting |
-| -------- | :----------: | :-----------------: | :----------: | :---------: |
-| IG.com   |      ✅      |         ❌          |      ✅      |     ✅      |
-| Coinbase |      ❌      |         ✅          |      ❌      |     ✅      |
+The program keeps running to serve the charts. Stop it with `Ctrl+C`.
 
-## Architecture
+Equity curve of a longer backtest (S&P 500, `rsiadx`, 2020 to 2021):
 
-The `Trader` is the nerve center: it receives prices from a broker, forwards them to your strategy, and executes the orders the strategy returns.
+![Equity curve of a backtest](docs/backtest-equity-curve.png)
 
-1. The trader sends closed candles ([what is a candlestick?](https://www.investopedia.com/terms/c/candlestick.asp)) and the current tick to the strategy.
-2. The strategy optionally feeds indicators and reads their latest values.
-3. The strategy decides which positions to open and which to close.
-4. The trader executes those orders and closes positions through the broker API.
+## Write your own strategy
 
-### Packages
+A strategy implements the [`Strategy`](internal/strategy/strategy.go) interface. The important part is `OnCandle`. It is called after every closed candle and returns what to open and what to close:
 
-- **`internal/broker`** — the [`Broker`](internal/broker/broker.go) interface plus IG and Coinbase implementations. [`internal/paperwallet`](internal/paperwallet) simulates fills for brokers without a sandbox.
-- **`internal/strategy`** — the [`Strategy`](internal/strategy/strategy.go) interface and example strategies: `rsi`, `rsiadx`, `sma10`, `stochrsi`, `doji`, `engulfing`, `harami`, `lowcandle`, `scalper`, `heikinashi`.
-- **`internal/storage`** — GORM implementations of the repositories that [`internal/trader`](internal/trader/repository.go) uses for candles, ticks, and performance records.
-- **`pkg/indicator`** — the [`Indicator`](pkg/indicator/indicator.go) interface and implementations (SMA, RSI, ADX, Stoch, StochRSI) wrapping [go-talib](https://github.com/markcheno/go-talib).
-- **`pkg/eo`** — environment overlays that adapt a strategy to market volatility (e.g. require a stronger signal in dangerous conditions).
-- **`internal/chart`** — renders the equity curve and price chart as HTML.
+```go
+func (s *Dip) OnCandle(closedCandles []*ohlc.OHLC) (toOpen, toClose []broker.Order, toClosePositions []broker.Position) {
+	candle := closedCandles[len(closedCandles)-1]
+	s.sma.Insert(candle)
 
-New to the code? Start with the [`Strategy`](internal/strategy/strategy.go) interface, then read [`internal/strategy/rsi`](internal/strategy/rsi) as a worked example.
+	average, err := s.sma.Value()
+	if err != nil || len(s.openPositions) > 0 {
+		return // not enough candles yet, or already invested
+	}
 
-![Overview](docs/overview.png)
+	// Buy if the price is 0.1% below its average. Take profit at +0.2%, stop at -0.1%.
+	if candle.Close.InexactFloat64() < average[sma.Value]*0.999 {
+		target := candle.Close.Mul(decimal.NewFromFloat(1.002))
+		stopLoss := candle.Close.Mul(decimal.NewFromFloat(0.999))
+		toOpen = append(toOpen, broker.NewMarketOrder(broker.BuyDirectionLong, 1, s.instrument, target, stopLoss))
+	}
+	return
+}
+```
 
-## Backtesting
+To run it:
 
-The backtest module replays historical prices through your strategy. Configure trading fees and spreads to approximate real conditions.
+1. Clone or fork this repository and create `internal/strategy/<name>`. The interfaces are in `internal/`, so a strategy cannot live in another module. [`internal/strategy/rsi`](internal/strategy/rsi) is a complete example to copy.
+2. Add it to the `switch` in [`cmd/backtesting/main.go`](cmd/backtesting/main.go).
+3. Run the backtest with `STRATEGY="<name>"`.
 
-![Terminal output](docs/backtest-result.png)
+Good to know:
 
-It can also render an equity curve:
+- Target and stop loss are optional. Pass `decimal.Zero` to leave one out.
+- Orders returned by `OnTick` are currently ignored. Return them from `OnCandle`.
 
-![Equity curve](docs/backtest-equity-curve.png)
+**Included strategies:** `rsi`, `rsiadx`, `sma10`, `stochrsi`, `doji`, `engulfing`, `harami`, `lowcandle`, `scalper`, `heikinashi`
 
-Price data comes from a local SQLite database. Import your own [histdata.com](https://www.histdata.com/) CSV files with [`cmd/import-histdata`](cmd/import-histdata) — the same tool used in the quick start.
+**Included indicators:** ADX, ATR, RSI, SMA, Stochastic, Stochastic RSI, and candlestick patterns, see [`pkg/indicator`](pkg/indicator)
+
+## Backtest your own data
+
+1. Download tick data as CSV from [histdata.com](https://www.histdata.com/) (forex, gold, S&P 500). The [import guide](cmd/import-histdata/README.md) has a download script.
+2. Import it as in the quick start. `IMPORT_HISTDATA_CSV_FILES` takes several files, separated by commas.
+3. Set the period with `YEAR_FROM`, `MONTH_FROM`, `YEAR_TO` and `MONTH_TO`.
+
+All settings and their defaults are in [`.env.example`](.env.example). Starting balance and trading fee are set in [`cmd/backtesting/main.go`](cmd/backtesting/main.go).
+
+## Trade live
+
+| Broker | Simulated money | Real money |
+|---|:---:|:---:|
+| [IG](https://www.ig.com/) | ✅ demo account | ✅ |
+| [Coinbase](https://www.coinbase.com/) | ✅ paper wallet | ❌ |
+
+**Coinbase** uses live prices and simulated money. It needs no account:
+
+```sh
+go run ./cmd/at-coinbase
+```
+
+**IG** uses the demo account unless you set `IG_API_URL` to the live API:
+
+```sh
+IG_IDENTIFIER="..." IG_PASSWORD="..." IG_API_KEY="..." IG_ACCOUNT="..." \
+INSTRUMENT="CS.D.EURUSD.MINI.IP" STRATEGY="rsi" CANDLE_DURATION="60m" DB_HOST="sqlite" \
+  go run -ldflags "-X main.GitRev=$(git rev-parse --short HEAD)" ./cmd/at-ig
+```
+
+`DB_HOST="sqlite"` stores candles in a local file. For PostgreSQL, set `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` and `DB_NAME`.
+
+To add another broker, implement the [`Broker`](internal/broker/broker.go) interface.
+
+## Project layout
+
+| Path | What it does |
+|---|---|
+| [`cmd/`](cmd) | Programs: backtest, price import, IG and Coinbase bots |
+| [`internal/trader`](internal/trader) | Builds candles, calls the strategy, executes orders |
+| [`internal/strategy`](internal/strategy) | `Strategy` interface and examples |
+| [`internal/broker`](internal/broker) | `Broker` interface, IG, Coinbase, and backtest |
+| [`internal/paperwallet`](internal/paperwallet) | Simulated fills, fees, and slippage |
+| [`internal/storage`](internal/storage) | Saves candles, ticks, and results (SQLite, PostgreSQL) |
+| [`internal/chart`](internal/chart) | Price chart and equity curve |
+| [`pkg/indicator`](pkg/indicator) | `Indicator` interface and indicators |
+| [`pkg/eo`](pkg/eo) | Environment overlays: adapt a strategy to market volatility |
 
 ## Contributing
 
