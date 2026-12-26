@@ -9,6 +9,7 @@ import (
 
 	"github.com/lfritz/env"
 	"github.com/sklinkert/at/internal/broker/ig"
+	"github.com/sklinkert/at/internal/storage"
 	"github.com/sklinkert/at/internal/strategy"
 	heikinashi "github.com/sklinkert/at/internal/strategy/HeikinAshi"
 	"github.com/sklinkert/at/internal/strategy/doji"
@@ -18,8 +19,6 @@ import (
 	"github.com/sklinkert/at/internal/strategy/scalper"
 	"github.com/sklinkert/at/internal/strategy/stochrsi"
 	"github.com/sklinkert/at/internal/trader"
-	"github.com/sklinkert/at/pkg/ohlc"
-	"github.com/sklinkert/at/pkg/tick"
 	"github.com/sklinkert/igmarkets"
 	"gorm.io/driver/postgres"
 	"gorm.io/driver/sqlite"
@@ -73,8 +72,8 @@ func mustConnectDB() *gorm.DB {
 	if err != nil {
 		fatal("failed to connect database", err)
 	}
-	if err := db.AutoMigrate(&tick.Tick{}, &ohlc.OHLC{}, &trader.PerformanceRecord{}); err != nil {
-		fatal("db.AutoMigrate() failed", err)
+	if err := storage.Migrate(db); err != nil {
+		fatal("database migration failed", err)
 	}
 	return db
 }
@@ -153,13 +152,13 @@ func main() {
 		fatal("ig.New() failed", err)
 	}
 
-	db := mustConnectDB()
+	candles := storage.NewCandleRepository(mustConnectDB())
 
-	tr := trader.New(ctx, conf.instrument, GitRev, db,
+	tr := trader.New(ctx, conf.instrument, GitRev,
 		trader.WithBroker(brokerBackend),
-		trader.WithPersistCandleData(true),
+		trader.WithPersistCandleData(candles),
 		trader.WithStrategy(strategyBackend),
-		trader.WithFeedStoredCandles(strategyBackend),
+		trader.WithFeedStoredCandles(strategyBackend, candles),
 		trader.WithCurrencyCode(conf.currencyCode),
 	)
 	if err := tr.Start(); err != nil {

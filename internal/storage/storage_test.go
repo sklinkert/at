@@ -1,0 +1,101 @@
+package storage
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/AMekss/assert"
+	"github.com/shopspring/decimal"
+	"github.com/sklinkert/at/internal/broker"
+	"github.com/sklinkert/at/internal/trader"
+	"github.com/sklinkert/at/pkg/ohlc"
+	"github.com/sklinkert/at/pkg/tick"
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
+)
+
+var noon = time.Date(2024, 1, 2, 12, 0, 0, 0, time.UTC)
+
+func newDB(t *testing.T) *gorm.DB {
+	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "test.db")), &gorm.Config{})
+	assert.NoError(t.Fatalf, err)
+	assert.NoError(t.Fatalf, Migrate(db))
+	t.Cleanup(func() {
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+	})
+	return db
+}
+
+func newCandle(instrument string, start time.Time, duration time.Duration, price int64) ohlc.OHLC {
+	candle := ohlc.New(instrument, start, duration, false)
+	candle.NewPrice(decimal.NewFromInt(price), start)
+	candle.ForceClose()
+	return *candle
+}
+
+func TestCandleRepository_FindLatest(t *testing.T) {
+	var ctx = context.Background()
+	var candles = NewCandleRepository(newDB(t))
+
+	for _, hour := range []int{3, 1, 4, 2} {
+		start := noon.Add(time.Duration(hour) * time.Hour)
+		assert.NoError(t.Fatalf, candles.Create(ctx, newCandle("BTC", start, time.Hour, int64(hour))))
+	}
+	assert.NoError(t.Fatalf, candles.Create(ctx, newCandle("ETH", noon.Add(9*time.Hour), time.Hour, 9)))
+	assert.NoError(t.Fatalf, candles.Create(ctx, newCandle("BTC", noon.Add(9*time.Hour), time.Minute, 9)))
+
+	latest, err := candles.FindLatest(ctx, "BTC", time.Hour, 3)
+	assert.NoError(t.Fatalf, err)
+	assert.EqualInt(t.Fatalf, 3, len(latest))
+	for i, want := range []string{"2", "3", "4"} {
+		assert.EqualStrings(t, want, latest[i].Close.String())
+	}
+}
+
+func TestCandleRepository_StoresUTC(t *testing.T) {
+	var ctx = context.Background()
+	var candles = NewCandleRepository(newDB(t))
+	var start = noon.In(time.FixedZone("UTC+2", 2*60*60))
+
+	assert.NoError(t.Fatalf, candles.Create(ctx, newCandle("BTC", start, time.Hour, 1)))
+
+	latest, err := candles.FindLatest(ctx, "BTC", time.Hour, 1)
+	assert.NoError(t.Fatalf, err)
+	assert.EqualInt(t.Fatalf, 1, len(latest))
+	assert.EqualStrings(t, noon.String(), latest[0].Start.String())
+}
+
+func TestTickRepository_Create(t *testing.T) {
+	var db = newDB(t)
+	price := decimal.NewFromInt(100)
+
+	assert.NoError(t.Fatalf, NewTickRepository(db).Create(context.Background(), tick.New("BTC", noon, price, price)))
+
+	var stored tick.Tick
+	assert.NoError(t.Fatalf, db.First(&stored).Error)
+	assert.EqualStrings(t, "BTC", stored.Instrument)
+	assert.EqualStrings(t, "100", stored.Bid.String())
+}
+
+func TestPerformanceRepository_CreateStoresPositions(t *testing.T) {
+	var db = newDB(t)
+	var records = NewPerformanceRepository(db)
+
+	for _, id := range []string{"first", "second"} {
+		record := &trader.PerformanceRecord{
+			BacktestingID:   id,
+			ClosedPositions: []broker.Position{{Reference: id + "-a"}, {Reference: id + "-b"}},
+		}
+		assert.NoError(t.Fatalf, records.Create(context.Background(), record))
+		assert.True(t, record.ID > 0)
+		assert.True(t, !record.CreatedAt.IsZero())
+
+		var stored int64
+		assert.NoError(t.Fatalf, db.Model(&broker.Position{}).Where("performance_record_id = ?", record.ID).Count(&stored).Error)
+		assert.EqualInt(t, 2, int(stored))
+	}
+}

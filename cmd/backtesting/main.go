@@ -10,6 +10,7 @@ import (
 	"github.com/shopspring/decimal"
 	"github.com/sklinkert/at/internal/broker/backtest"
 	"github.com/sklinkert/at/internal/paperwallet"
+	"github.com/sklinkert/at/internal/storage"
 	"github.com/sklinkert/at/internal/strategy"
 	heikinashi "github.com/sklinkert/at/internal/strategy/HeikinAshi"
 	"github.com/sklinkert/at/internal/strategy/doji"
@@ -95,6 +96,9 @@ func main() {
 	if err != nil {
 		fatal("failed to open database file", err)
 	}
+	if err := storage.Migrate(db); err != nil {
+		fatal("database migration failed", err)
+	}
 	candleDuration, err := time.ParseDuration(conf.candleDuration)
 	if err != nil {
 		fatal("cannot parse candle duration", err)
@@ -162,9 +166,10 @@ func main() {
 	//graph = plotly.NewChart()
 	graph = amcharts.NewChart(conf.instrument)
 
-	tr := trader.New(ctx, conf.instrument, "", db,
+	tr := trader.New(ctx, conf.instrument, "",
 		trader.WithBroker(brokerBackend),
 		trader.WithStrategy(strategyBackend),
+		trader.WithPersistPerformance(storage.NewPerformanceRepository(db)),
 		trader.WithCandleSubscription(graph),
 		trader.WithPositionSubscription(graph),
 	)

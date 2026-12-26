@@ -30,6 +30,7 @@ Before opening a pull request, make sure `make build`, `make test`, and `make li
 - `internal/broker` — the `Broker` interface and implementations; `internal/paperwallet` simulates fills
 - `internal/strategy` — the `Strategy` interface and example strategies
 - `internal/trader` — the orchestrator connecting brokers and strategies
+- `internal/storage` — GORM implementations of the trader's repository interfaces
 - `pkg/indicator` — the `Indicator` interface and implementations
 - `pkg/{ohlc,tick,eo,chart,...}` — supporting libraries
 
