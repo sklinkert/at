@@ -15,6 +15,7 @@
 /backtesting
 /at-ig
 /at-coinbase
+/at-alpaca
 /import-histdata
 
 # Binaries for programs and plugins

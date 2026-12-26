@@ -36,6 +36,7 @@ type Broker struct {
 	config        Config
 	client        *alpaca.Client
 	instrument    string
+	streamURL     string // for tests
 	cancelTimeout time.Duration
 	pollInterval  time.Duration
 }
@@ -51,7 +52,7 @@ func (c Config) withDefaults() Config {
 	return c
 }
 
-// New checks the credentials.
+// New checks the credentials. Prices are received until ctx is done.
 func New(ctx context.Context, instrument string, config Config) (*Broker, error) {
 	if instrument == "" || strings.Contains(instrument, "/") {
 		return nil, fmt.Errorf("%q is not a stock symbol, crypto is not supported", instrument)

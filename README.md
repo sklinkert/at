@@ -124,6 +124,7 @@ All settings and their defaults are in [`.env.example`](.env.example). Starting 
 | Broker | Simulated money | Real money |
 |---|:---:|:---:|
 | [IG](https://www.ig.com/) | ✅ demo account | ✅ |
+| [Alpaca](https://alpaca.markets/) (US stocks) | ✅ paper account | ✅ |
 | [Coinbase](https://www.coinbase.com/) | ✅ paper wallet | ❌ |
 
 **Coinbase** uses live prices and simulated money. It needs no account:
@@ -142,16 +143,30 @@ INSTRUMENT="CS.D.EURUSD.MINI.IP" STRATEGY="rsi" CANDLE_DURATION="60m" DB_HOST="s
 
 `DB_HOST="sqlite"` stores candles in a local file. For PostgreSQL, set `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` and `DB_NAME`.
 
+**Alpaca** trades US stocks. It uses the free paper account unless you set `APCA_API_BASE_URL="https://api.alpaca.markets"`:
+
+```sh
+APCA_API_KEY_ID="..." APCA_API_SECRET_KEY="..." \
+INSTRUMENT="AAPL" STRATEGY="rsi" CANDLE_DURATION="5m" \
+  go run ./cmd/at-alpaca
+```
+
+- Target and stop loss are stored at Alpaca, so they also work while the program is not running.
+- Only positions opened by this program are managed. Shares you bought yourself are never sold.
+- Alpaca keeps one position per stock. Orders against an existing position are rejected, so long and short at the same time is not possible.
+- Fractional shares work only for long orders without target and stop loss. Crypto is not supported.
+- Prices come from the IEX exchange, which is free. With a paid data plan, set `ALPACA_FEED="sip"` for all US exchanges.
+
 To add another broker, implement the [`Broker`](internal/broker/broker.go) interface.
 
 ## Project layout
 
 | Path | What it does |
 |---|---|
-| [`cmd/`](cmd) | Programs: backtest, price import, IG and Coinbase bots |
+| [`cmd/`](cmd) | Programs: backtest, price import, IG, Alpaca and Coinbase bots |
 | [`internal/trader`](internal/trader) | Builds candles, calls the strategy, executes orders |
 | [`internal/strategy`](internal/strategy) | `Strategy` interface and examples |
-| [`internal/broker`](internal/broker) | `Broker` interface, IG, Coinbase, and backtest |
+| [`internal/broker`](internal/broker) | `Broker` interface, IG, Alpaca, Coinbase, and backtest |
 | [`internal/paperwallet`](internal/paperwallet) | Simulated fills, fees, and slippage |
 | [`internal/storage`](internal/storage) | Saves candles, ticks, and results (SQLite, PostgreSQL) |
 | [`internal/chart`](internal/chart) | Price chart and equity curve |
