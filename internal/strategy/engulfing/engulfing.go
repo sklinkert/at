@@ -7,6 +7,7 @@ import (
 	"github.com/sklinkert/at/internal/broker"
 	"github.com/sklinkert/at/internal/strategy"
 	"github.com/sklinkert/at/pkg/helper"
+	"github.com/sklinkert/at/pkg/indicator/candlestick"
 	"github.com/sklinkert/at/pkg/indicator/sma"
 	"github.com/sklinkert/at/pkg/ohlc"
 	"github.com/sklinkert/at/pkg/tick"
@@ -21,6 +22,7 @@ type Engulfing struct {
 	clog       *slog.Logger
 	instrument string
 	sma        *sma.SMA
+	pattern    *candlestick.Engulfing
 	//previousLows  ring.Ring
 	//previousHighs ring.Ring
 	ohlcPeriod    time.Duration
@@ -49,6 +51,7 @@ func New(instrument string, candleDuration time.Duration) *Engulfing {
 		clog:       clog,
 		instrument: instrument,
 		sma:        sma.New(smaCandles),
+		pattern:    candlestick.NewEngulfing(),
 		ohlcPeriod: candleDuration,
 		locEST:     locEST,
 	}
@@ -67,6 +70,7 @@ func (d *Engulfing) GetWarmUpCandleAmount() uint {
 }
 
 func (d *Engulfing) OnWarmUpCandle(closedCandle *ohlc.OHLC) {
+	d.pattern.Insert(closedCandle)
 	d.feedIndicator(closedCandle)
 }
 
@@ -101,6 +105,7 @@ func (d *Engulfing) OnTick(_ tick.Tick) (toOpen, toClose []broker.Order, toClose
 
 func (d *Engulfing) OnCandle(closedCandles []*ohlc.OHLC) (toOpen []broker.Order, toClose []broker.Order, toClosePositions []broker.Position) {
 	var closedCandle = closedCandles[len(closedCandles)-1]
+	d.pattern.Insert(closedCandle)
 	defer d.feedIndicator(closedCandle)
 
 	if strategyLongEnabled {
@@ -116,76 +121,11 @@ func (d *Engulfing) OnCandle(closedCandles []*ohlc.OHLC) (toOpen []broker.Order,
 	return
 }
 
-// Rules:
-// 1. close(-1) > open(-1)
-// 2. close (0) < open(0)
-// 3. open(0) > close(-1)
-// 4. close(0) < open(-1)
-func (d *Engulfing) isBearishEngulfingCandle(closedCandles []*ohlc.OHLC) bool {
-	if len(closedCandles) < 2 {
-		return false
-	}
-
-	currentCandle := closedCandles[len(closedCandles)-1]
-	previousCandle := closedCandles[len(closedCandles)-2]
-
-	// Rule 1
-	if !previousCandle.Close.GreaterThan(previousCandle.Open) {
-		return false
-	}
-
-	// Rule 2
-	if !currentCandle.Close.LessThan(currentCandle.Open) {
-		return false
-	}
-
-	// Rule 3
-	if !currentCandle.Open.GreaterThan(previousCandle.Close) {
-		return false
-	}
-
-	// Rule 4
-	if !currentCandle.Close.LessThan(previousCandle.Open) {
-		return false
-	}
-
-	return true
-}
-
-// Rules:
-// 1. close(0) > open(0)
-// 2. close(-1) < open(-1)
-// 3. open(-1) > close(0)
-// 4. close(-1) < open(0)
-func (d *Engulfing) isBullishEngulfingCandle(closedCandles []*ohlc.OHLC) bool {
-	if len(closedCandles) < 2 {
-		return false
-	}
-
-	currentCandle := closedCandles[len(closedCandles)-1]
-	previousCandle := closedCandles[len(closedCandles)-2]
-
-	// Rule 1
-	if !currentCandle.Close.GreaterThan(currentCandle.Open) {
-		return false
-	}
-
-	// Rule 2
-	if !previousCandle.Close.LessThan(previousCandle.Open) {
-		return false
-	}
-
-	// Rule 3
-	if !previousCandle.Open.GreaterThan(currentCandle.Close) {
-		return false
-	}
-
-	// Rule 4
-	if !previousCandle.Close.LessThan(currentCandle.Open) {
-		return false
-	}
-
-	return true
+// isEngulfing reports whether the last two candles are the pattern with the given
+// value: 100 for bullish, -100 for bearish.
+func (d *Engulfing) isEngulfing(value float64) bool {
+	pattern, err := d.pattern.Value()
+	return err == nil && pattern[candlestick.EngulfingValue] == value
 }
 
 func (d *Engulfing) strategyShort(closedCandles []*ohlc.OHLC) (toOpen []broker.Order, toClose []broker.Position) {
@@ -229,7 +169,7 @@ func (d *Engulfing) strategyShort(closedCandles []*ohlc.OHLC) (toOpen []broker.O
 		return
 	}
 
-	if d.isBullishEngulfingCandle(closedCandles) {
+	if d.isEngulfing(100) {
 		toOpenNew := d.prepareOrder(closedCandle, broker.BuyDirectionShort, 1.00)
 		return []broker.Order{toOpenNew}, []broker.Position{}
 	}
@@ -278,7 +218,7 @@ func (d *Engulfing) strategyLong(closedCandles []*ohlc.OHLC) (toOpen []broker.Or
 		return
 	}
 
-	if d.isBearishEngulfingCandle(closedCandles) {
+	if d.isEngulfing(-100) {
 		toOpenNew := d.prepareOrder(closedCandle, broker.BuyDirectionLong, 1.00)
 		return []broker.Order{toOpenNew}, []broker.Position{}
 	}
