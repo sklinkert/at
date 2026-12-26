@@ -23,7 +23,7 @@ func (pw *Paperwallet) printOpenPositionSummary(position *broker.Position) {
 
 func (pw *Paperwallet) PrintSummary() {
 	openPositions, err := pw.GetOpenPositions()
-	if len(openPositions) > 0 && err != nil {
+	if err == nil {
 		for _, position := range openPositions {
 			pw.printOpenPositionSummary(&position)
 		}

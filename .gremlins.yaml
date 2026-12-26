@@ -6,5 +6,5 @@ unleash:
     - ^internal/broker/(ig|coinbase)/
   timeout-max: 30s
   threshold:
-    # Percent of mutants in tested code that the tests must catch. Raise it with every test PR; the goal is 85.
-    efficacy: 79
+    # Percent of mutants in tested code that the tests must catch.
+    efficacy: 85

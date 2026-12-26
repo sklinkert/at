@@ -1,0 +1,22 @@
+package adx
+
+import (
+	"testing"
+	"time"
+
+	"github.com/AMekss/assert"
+	"github.com/shopspring/decimal"
+	"github.com/sklinkert/at/pkg/indicator"
+	"github.com/sklinkert/at/pkg/ohlc"
+)
+
+func TestInsert_IgnoresOpenCandles(t *testing.T) {
+	v := New(3)
+	for i := int64(1); i <= 100; i++ {
+		candle := ohlc.New("TEST", time.Now(), time.Hour, false)
+		candle.NewPrice(decimal.NewFromInt(i), candle.Start)
+		v.Insert(candle)
+	}
+	_, err := v.Value()
+	assert.EqualErrors(t, indicator.ErrNotEnoughData, err)
+}

@@ -18,7 +18,15 @@ func addCandle(overlay *EnvironmentOverlay, changeInPercent int64) {
 }
 
 func TestRSI_NeedsAStrongerSignalAfterABiggerRise(t *testing.T) {
-	for lastChange, want := range map[int64][2]float64{1: {80, 20}, 20: {85, 15}, 30: {90, 10}, 60: {95, 5}} {
+	for lastChange, want := range map[int64][2]float64{
+		1:  {80, 20},
+		12: {85, 15}, // exactly a quarter of the changes is smaller or equal
+		20: {85, 15},
+		25: {90, 10}, // half
+		30: {90, 10},
+		37: {95, 5}, // three quarters
+		60: {95, 5},
+	} {
 		overlay := New()
 		for change := int64(1); change <= 49; change++ {
 			addCandle(overlay, change)
