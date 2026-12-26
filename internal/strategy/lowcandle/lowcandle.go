@@ -86,16 +86,9 @@ func (d *LowCandle) GetCandleDuration() time.Duration {
 }
 
 func (d *LowCandle) noTradingPeriod(now time.Time) bool {
-	now = now.Local()
-
 	// Weekend
 	if now.Weekday() == time.Saturday || now.Weekday() == time.Sunday {
 		return true
-	}
-
-	// Avoid trading during night hours to improve backtesting matching.
-	if now.Hour() > 20 && now.Hour() < 4 {
-		return false
 	}
 
 	// Avoid trading during US stocks markets (NYSE + NASDAQ) opening and closing
@@ -183,8 +176,6 @@ func (d *LowCandle) strategyShort(closedCandles []*ohlc.OHLC) (toOpen []broker.O
 	var closedCandle = closedCandles[len(closedCandles)-1]
 	var closePrice = helper.DecimalToFloat(closedCandle.Close)
 	var highPrice = helper.DecimalToFloat(closedCandle.High)
-
-	defer d.feedIndicator(closedCandle)
 
 	smaValue, err := d.sma.Value()
 	if err != nil {

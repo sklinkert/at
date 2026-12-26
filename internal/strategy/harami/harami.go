@@ -83,7 +83,9 @@ func (h *Harami) isHaramiLong(firstCandle, secondCandle *ohlc.OHLC) bool {
 	return false
 }
 
-func (d *Harami) OnPosition(_ []broker.Position, _ []broker.Position) {}
+func (h *Harami) OnPosition(openPositions []broker.Position, _ []broker.Position) {
+	h.openPositions = openPositions
+}
 
 func (d *Harami) OnOrder(_ []broker.Order) {}
 
@@ -119,9 +121,12 @@ func (h *Harami) OnCandle(closedCandles []*ohlc.OHLC) (toOpen, toClose []broker.
 		return
 	}
 
-	latestCandle := closedCandles[len(closedCandles)-1]
-	secondLatestCandle := closedCandles[len(closedCandles)-2]
-	if h.isHaramiLong(secondLatestCandle, latestCandle) {
+	if len(closedCandles) < 2 || closePrice < smaPrice {
+		return
+	}
+
+	previousCandle := closedCandles[len(closedCandles)-2]
+	if h.isHaramiLong(previousCandle, closedCandle) {
 		toOpenNew := h.prepareOrder(closedCandle, broker.BuyDirectionLong, 1.00)
 		return []broker.Order{toOpenNew}, []broker.Order{}, []broker.Position{}
 	}
