@@ -54,8 +54,11 @@ func (ha *HeikinAshi) GetWarmUpCandleAmount() uint {
 
 func (ha *HeikinAshi) OnWarmUpCandle(_ *ohlc.OHLC) {}
 
-func (ha *HeikinAshi) OnPosition(_ []broker.Position, _ []broker.Position) {}
-func (ha *HeikinAshi) OnOrder(_ []broker.Order)                            {}
+func (ha *HeikinAshi) OnPosition(openPositions []broker.Position, _ []broker.Position) {
+	ha.openPositions = openPositions
+}
+
+func (ha *HeikinAshi) OnOrder(_ []broker.Order) {}
 
 func (ha *HeikinAshi) OnTick(currentTick tick.Tick) {
 	ha.currentTick = currentTick
@@ -308,13 +311,13 @@ func (ha *HeikinAshi) calcStopLossPrice(direction broker.BuyDirection, tick tick
 	if err != nil {
 		return decimal.Zero, err
 	}
-	volaMax := decimal.NewFromFloat(volaMaxFloat).Abs()
+	distance := tick.Price().Mul(decimal.NewFromFloat(volaMaxFloat).Abs()).Div(decimal.NewFromInt(100))
 
 	switch direction {
 	case broker.BuyDirectionLong:
-		return tick.Price().Sub(volaMax), nil
+		return tick.Price().Sub(distance).Round(6), nil
 	case broker.BuyDirectionShort:
-		return tick.Price().Add(volaMax), nil
+		return tick.Price().Add(distance).Round(6), nil
 	default:
 		return decimal.Zero, errors.New("unknown direction")
 	}
