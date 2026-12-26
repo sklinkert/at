@@ -2,6 +2,7 @@ package paperwallet
 
 import (
 	"errors"
+	"log/slog"
 	"maps"
 	"slices"
 
@@ -38,14 +39,25 @@ func (pw *Paperwallet) checkOpenOrders() {
 		order := pw.openOrders[orderID]
 		if order.Direction == broker.BuyDirectionLong {
 			if pw.currentTick.Ask.LessThanOrEqual(order.Limit) {
-				pw.openPosition(orderID, order)
+				pw.fillLimitOrder(orderID, order)
 				continue
 			}
 		} else if order.Direction == broker.BuyDirectionShort {
 			if pw.currentTick.Bid.GreaterThanOrEqual(order.Limit) {
-				pw.openPosition(orderID, order)
+				pw.fillLimitOrder(orderID, order)
 				continue
 			}
 		}
 	}
+}
+
+// fillLimitOrder cancels the order if the balance has been spent since it was placed.
+func (pw *Paperwallet) fillLimitOrder(orderID string, order broker.Order) {
+	price, _ := pw.quoteBuyPrice(order.Direction)
+	if err := pw.checkBalance(price, order.Size); err != nil {
+		slog.Warn("Limit order cancelled", "OrderID", orderID, "error", err)
+		delete(pw.openOrders, orderID)
+		return
+	}
+	pw.openPosition(orderID, order)
 }
