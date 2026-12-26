@@ -158,7 +158,7 @@ func (pw *Paperwallet) buyCheckTargetAndStopLoss(order broker.Order) error {
 		//if order.TargetPrice.GreaterThan(pw.currentTick.Bid) {
 		//	return fmt.Errorf("target is above current price: %s > %s", order.TargetPrice, pw.currentTick.Bid)
 		//}
-		if pw.currentTick.Bid.GreaterThan(order.StopLossPrice) {
+		if order.HasStopLossPrice() && pw.currentTick.Bid.GreaterThan(order.StopLossPrice) {
 			return fmt.Errorf("current price is above stop loss: %s > %s", pw.currentTick.Bid, order.StopLossPrice)
 		}
 	default:
@@ -183,8 +183,8 @@ func (pw *Paperwallet) getBuyPriceByDirection(direction broker.BuyDirection) dec
 }
 
 func (pw *Paperwallet) checkOpenPositionsTarget(position broker.Position) (positionSold bool) {
-	if position.TargetPrice.Equal(decimal.Zero) {
-		return true
+	if position.TargetPrice.IsZero() {
+		return false
 	}
 
 	if position.BuyDirection == broker.BuyDirectionLong {
@@ -202,6 +202,10 @@ func (pw *Paperwallet) checkOpenPositionsTarget(position broker.Position) (posit
 }
 
 func (pw *Paperwallet) checkOpenPositionsStopLoss(position broker.Position) (positionSold bool) {
+	if position.StopLossPrice.IsZero() {
+		return false
+	}
+
 	if position.BuyDirection == broker.BuyDirectionLong {
 		if pw.currentTick.Bid.LessThanOrEqual(position.StopLossPrice) {
 			_ = pw.sell(position, position.StopLossPrice, false, "Stop loss hit")

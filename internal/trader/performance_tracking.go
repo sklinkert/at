@@ -164,16 +164,10 @@ func (tr *Trader) getMaxConsecutiveLossTrades(closedPositions []broker.Position)
 		perf := position.PerformanceInPercentage(decimal.Decimal{}, decimal.Decimal{})
 		if perf < 0 {
 			currentTradesLoss++
+			maxConsecutiveTradesLoss = max(maxConsecutiveTradesLoss, currentTradesLoss)
 		} else {
-			if currentTradesLoss > maxConsecutiveTradesLoss {
-				maxConsecutiveTradesLoss = currentTradesLoss
-				currentTradesLoss = 0
-			}
+			currentTradesLoss = 0
 		}
-	}
-
-	if currentTradesLoss > maxConsecutiveTradesLoss {
-		maxConsecutiveTradesLoss = currentTradesLoss
 	}
 	return maxConsecutiveTradesLoss
 }

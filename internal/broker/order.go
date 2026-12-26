@@ -52,6 +52,11 @@ func (order *Order) HasTargetPrice() bool {
 	return !order.TargetPrice.IsZero()
 }
 
+// HasStopLossPrice checks if the optional stop loss price has been set
+func (order *Order) HasStopLossPrice() bool {
+	return !order.StopLossPrice.IsZero()
+}
+
 // Valid checks if the given order contains malformed data
 func (order *Order) Valid() error {
 	if order.Type != OrderTypeMarket && order.Type != OrderTypeLimit {

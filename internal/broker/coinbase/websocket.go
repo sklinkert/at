@@ -24,7 +24,7 @@ func (cb *Coinbase) getInstrumentMessages() []coinbasepro.MessageChannel {
 
 func (cb *Coinbase) setupConnection() (*ws.Conn, error) {
 	var wsDialer ws.Dialer
-	wsConn, _, err := wsDialer.Dial("wss://ws-feed.pro.coinbase.com", nil)
+	wsConn, _, err := wsDialer.Dial("wss://ws-feed.exchange.coinbase.com", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -72,35 +72,40 @@ func (cb *Coinbase) ListenToPriceFeed(onTick func(tick.Tick)) {
 		slog.Info(fmt.Sprintf("Connected to websocket for instruments %+v", cb.instruments))
 		retryDelay = defaultRetryDelay
 
-		const messageType = "ticker"
 		for {
 			message := coinbasepro.Message{}
 			if err := wsConn.ReadJSON(&message); err != nil {
-				println(err.Error())
+				slog.Error("Lost connection to websocket", "error", err)
 				break
 			}
-			if message.Type != messageType {
-				continue
-			}
-
-			slog.Debug(fmt.Sprintf("Tick: %+v", message))
-
-			bid, err := decimal.NewFromString(message.BestBid)
-			if err != nil {
-				continue
-			}
-			ask, err := decimal.NewFromString(message.BestAsk)
-			if err != nil {
-				continue
-			}
-
-			tickData := tick.New(message.ProductID, message.Time.Time(), bid, ask)
-			if err := tickData.Validate(); err != nil {
-				slog.Warn(fmt.Sprintf("Invalid tick: %s", tickData.String()), "error", err)
-				continue
-			}
-
-			onTick(tickData)
+			cb.handleMessage(message, onTick)
 		}
 	}
+}
+
+func (cb *Coinbase) handleMessage(message coinbasepro.Message, onTick func(tick.Tick)) {
+	const messageType = "ticker"
+	if message.Type != messageType {
+		return
+	}
+
+	slog.Debug(fmt.Sprintf("Tick: %+v", message))
+
+	bid, err := decimal.NewFromString(message.BestBid)
+	if err != nil {
+		return
+	}
+	ask, err := decimal.NewFromString(message.BestAsk)
+	if err != nil {
+		return
+	}
+
+	tickData := tick.New(message.ProductID, message.Time.Time(), bid, ask)
+	if err := tickData.Validate(); err != nil {
+		slog.Warn(fmt.Sprintf("Invalid tick: %s", tickData.String()), "error", err)
+		return
+	}
+
+	cb.paperwallet.SetCurrenctPrice(tickData)
+	onTick(tickData)
 }

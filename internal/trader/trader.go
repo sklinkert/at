@@ -418,7 +418,10 @@ func (tr *Trader) processTickByOpenCandles(currentTick tick.Tick) (closedCandles
 }
 
 func (tr *Trader) closeCandle(tick tick.Tick, candle *ohlc.OHLC) (newCandle *ohlc.OHLC) {
-	tr.closedCandles = append(tr.closedCandles, candle)
+	// The daily candle is only stored, the strategy must not see it.
+	if candle.Duration == tr.strategy.GetCandleDuration() {
+		tr.closedCandles = append(tr.closedCandles, candle)
+	}
 
 	var candlesToKeep = 100
 	if len(tr.closedCandles) > candlesToKeep {
