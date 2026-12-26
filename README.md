@@ -115,6 +115,8 @@ YEAR_FROM=2024 MONTH_FROM=1 YEAR_TO=2024 MONTH_TO=1 \
 
 Coinbase returns 300 candles per request, so short candles over a long period take a while.
 
+By default, positions can be larger than the balance, as with leveraged forex and CFD accounts. Set `CHECK_BALANCE=1` to reject orders that the balance cannot pay for.
+
 All settings and their defaults are in [`.env.example`](.env.example). Starting balance and trading fee are set in [`cmd/backtesting/main.go`](cmd/backtesting/main.go).
 
 ## Trade live
