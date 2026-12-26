@@ -105,6 +105,16 @@ Good to know:
 2. Import it as in the quick start. `IMPORT_HISTDATA_CSV_FILES` takes several files, separated by commas.
 3. Set the period with `YEAR_FROM`, `MONTH_FROM`, `YEAR_TO` and `MONTH_TO`.
 
+For crypto, you can load prices directly from Coinbase. This needs no account and no import:
+
+```sh
+PRICE_SOURCE="COINBASE" INSTRUMENT="BTC-USD" STRATEGY="rsi" CANDLE_DURATION="1h" \
+YEAR_FROM=2024 MONTH_FROM=1 YEAR_TO=2024 MONTH_TO=1 \
+  go run ./cmd/backtesting
+```
+
+Coinbase returns 300 candles per request, so short candles over a long period take a while.
+
 All settings and their defaults are in [`.env.example`](.env.example). Starting balance and trading fee are set in [`cmd/backtesting/main.go`](cmd/backtesting/main.go).
 
 ## Trade live
