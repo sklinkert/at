@@ -48,38 +48,24 @@ func TestRSI_Value_Shift(t *testing.T) {
 	assert.EqualFloat64Tol(t, 68.15212319178684, rsiValue[Value], 1e-12)
 }
 
-func randFloats(min, max float64, n int) []float64 {
-	res := make([]float64, n)
-	for i := range res {
-		res[i] = min + rand.Float64()*(max-min)
-	}
-	return res
-}
+func TestRSI_OlderCandlesStopMattering(t *testing.T) {
+	var random = rand.New(rand.NewSource(1))
+	var short, long = New(14), New(14)
 
-func TestRSI_Random(t *testing.T) {
-	var prices1 = randFloats(10, 100, 14*3)
-
-	var rsi1 = New(14)
-	for _, price := range prices1 {
-		rsi1.Insert(generateCandle(price))
+	for i := 0; i < 140; i++ {
+		long.Insert(generateCandle(10 + random.Float64()*90))
 	}
-	rsiValue, err := rsi1.Value()
-	fmt.Printf("rsi1 -> %f\n", rsiValue[Value])
+	for i := 0; i < 280; i++ {
+		candle := generateCandle(10 + random.Float64()*90)
+		short.Insert(candle)
+		long.Insert(candle)
+	}
+
+	shortValue, err := short.Value()
 	assert.NoError(t.Fatalf, err)
-
-	prices2 := randFloats(10, 100, 14*10)
-	prices2 = append(prices2, prices1...)
-	rsi1 = New(14)
-	for _, price := range prices2 {
-		rsi1.Insert(generateCandle(price))
-	}
-	rsi2Value, err := rsi1.Value()
+	longValue, err := long.Value()
 	assert.NoError(t.Fatalf, err)
-	fmt.Printf("rsi2 -> %f\n", rsi2Value[Value])
-
-	diff := rsi2Value[Value] - rsiValue[Value]
-	fmt.Printf("diff: %f\n", diff)
-	assert.True(t, diff < 1)
+	assert.EqualFloat64Tol(t, longValue[Value], shortValue[Value], 1e-3)
 }
 
 func TestRSI_NotEnoughCandles(t *testing.T) {
