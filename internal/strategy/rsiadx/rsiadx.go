@@ -82,7 +82,7 @@ func (d *RSIADX) OnWarmUpCandle(closedCandle *ohlc.OHLC) {
 }
 
 func (d *RSIADX) GetWarmUpCandleAmount() uint {
-	return adxCandles * 2
+	return adxCandles * 10
 }
 
 func (d *RSIADX) OnCandle(closedCandles []*ohlc.OHLC) (toOpen, toClose []broker.Order, toClosePositions []broker.Position) {
