@@ -8,7 +8,10 @@ import (
 	"net"
 	"net/netip"
 	"reflect"
+	"strconv"
 	"time"
+
+	"github.com/jackc/pgx/v5/internal/sqlscanner"
 )
 
 // PostgreSQL oids for common types
@@ -96,6 +99,8 @@ const (
 	RecordArrayOID         = 2287
 	UUIDOID                = 2950
 	UUIDArrayOID           = 2951
+	TSVectorOID            = 3614
+	TSVectorArrayOID       = 3643
 	JSONBOID               = 3802
 	JSONBArrayOID          = 3807
 	DaterangeOID           = 3912
@@ -125,6 +130,8 @@ const (
 	TstzmultirangeArrayOID = 6153
 	DatemultirangeArrayOID = 6155
 	Int8multirangeArrayOID = 6157
+	OID8OID                = 6437
+	OID8ArrayOID           = 6442
 )
 
 type InfinityModifier int8
@@ -154,7 +161,7 @@ const (
 	BinaryFormatCode = 1
 )
 
-// A Codec converts between Go and PostgreSQL values. A Codec must not be mutated after it is registered with a Map.
+// A Codec converts between Go and PostgreSQL values. A Codec must not be mutated after it is registered with a [Map].
 type Codec interface {
 	// FormatSupported returns true if the format is supported.
 	FormatSupported(int16) bool
@@ -185,7 +192,7 @@ func (e *nullAssignmentError) Error() string {
 	return fmt.Sprintf("cannot assign NULL to %T", e.dst)
 }
 
-// Type represents a PostgreSQL data type. It must not be mutated after it is registered with a Map.
+// Type represents a PostgreSQL data type. It must not be mutated after it is registered with a [Map].
 type Type struct {
 	Codec Codec
 	Name  string
@@ -241,6 +248,7 @@ func NewMap() *Map {
 			TryWrapDerefPointerEncodePlan,
 			TryWrapBuiltinTypeEncodePlan,
 			TryWrapFindUnderlyingTypeEncodePlan,
+			TryWrapStringerEncodePlan,
 			TryWrapStructEncodePlan,
 			TryWrapSliceEncodePlan,
 			TryWrapMultiDimSliceEncodePlan,
@@ -266,7 +274,7 @@ func (m *Map) RegisterTypes(types []*Type) {
 	}
 }
 
-// RegisterType registers a data type with the Map. t must not be mutated after it is registered.
+// RegisterType registers a data type with the [Map]. t must not be mutated after it is registered.
 func (m *Map) RegisterType(t *Type) {
 	m.oidToType[t.OID] = t
 	m.nameToType[t.Name] = t
@@ -292,7 +300,7 @@ func (m *Map) RegisterDefaultPgType(value any, name string) {
 	}
 }
 
-// TypeForOID returns the Type registered for the given OID. The returned Type must not be mutated.
+// TypeForOID returns the [Type] registered for the given OID. The returned [Type] must not be mutated.
 func (m *Map) TypeForOID(oid uint32) (*Type, bool) {
 	if dt, ok := m.oidToType[oid]; ok {
 		return dt, true
@@ -302,7 +310,7 @@ func (m *Map) TypeForOID(oid uint32) (*Type, bool) {
 	return dt, ok
 }
 
-// TypeForName returns the Type registered for the given name. The returned Type must not be mutated.
+// TypeForName returns the [Type] registered for the given name. The returned [Type] must not be mutated.
 func (m *Map) TypeForName(name string) (*Type, bool) {
 	if dt, ok := m.nameToType[name]; ok {
 		return dt, true
@@ -321,8 +329,8 @@ func (m *Map) buildReflectTypeToType() {
 	}
 }
 
-// TypeForValue finds a data type suitable for v. Use RegisterType to register types that can encode and decode
-// themselves. Use RegisterDefaultPgType to register that can be handled by a registered data type.  The returned Type
+// TypeForValue finds a data type suitable for v. Use [Map.RegisterType] to register types that can encode and decode
+// themselves. Use [Map.RegisterDefaultPgType] to register that can be handled by a registered data type.  The returned [Type]
 // must not be mutated.
 func (m *Map) TypeForValue(v any) (*Type, bool) {
 	if m.reflectTypeToType == nil {
@@ -390,13 +398,14 @@ type scanPlanSQLScanner struct {
 func (plan *scanPlanSQLScanner) Scan(src []byte, dst any) error {
 	scanner := dst.(sql.Scanner)
 
-	if src == nil {
+	switch {
+	case src == nil:
 		// This is necessary because interface value []byte:nil does not equal nil:nil for the binary format path and the
 		// text format path would be converted to empty string.
 		return scanner.Scan(nil)
-	} else if plan.formatCode == BinaryFormatCode {
+	case plan.formatCode == BinaryFormatCode:
 		return scanner.Scan(src)
-	} else {
+	default:
 		return scanner.Scan(string(src))
 	}
 }
@@ -408,7 +417,7 @@ func (scanPlanString) Scan(src []byte, dst any) error {
 		return fmt.Errorf("cannot scan NULL into %T", dst)
 	}
 
-	p := (dst).(*string)
+	p := dst.(*string)
 	*p = string(src)
 	return nil
 }
@@ -493,7 +502,12 @@ type pointerPointerScanPlan struct {
 func (plan *pointerPointerScanPlan) SetNext(next ScanPlan) { plan.next = next }
 
 func (plan *pointerPointerScanPlan) Scan(src []byte, dst any) error {
-	el := reflect.ValueOf(dst).Elem()
+	dstValue := reflect.ValueOf(dst)
+	if dstValue.Kind() != reflect.Pointer || dstValue.IsNil() {
+		return fmt.Errorf("cannot scan into non-pointer or nil destinations %T", dst)
+	}
+
+	el := dstValue.Elem()
 	if src == nil {
 		el.Set(reflect.Zero(el.Type()))
 		return nil
@@ -506,11 +520,11 @@ func (plan *pointerPointerScanPlan) Scan(src []byte, dst any) error {
 // TryPointerPointerScanPlan handles a pointer to a pointer by setting the target to nil for SQL NULL and allocating and
 // scanning for non-NULL.
 func TryPointerPointerScanPlan(target any) (plan WrappedScanPlanNextSetter, nextTarget any, ok bool) {
-	if dstValue := reflect.ValueOf(target); dstValue.Kind() == reflect.Ptr {
-		elemValue := dstValue.Elem()
-		if elemValue.Kind() == reflect.Ptr {
-			plan = &pointerPointerScanPlan{dstType: dstValue.Type()}
-			return plan, reflect.Zero(elemValue.Type()).Interface(), true
+	if dstType := reflect.TypeOf(target); dstType != nil && dstType.Kind() == reflect.Pointer {
+		elemType := dstType.Elem()
+		if elemType.Kind() == reflect.Pointer {
+			plan = &pointerPointerScanPlan{dstType: dstType}
+			return plan, reflect.Zero(elemType).Interface(), true
 		}
 	}
 
@@ -523,20 +537,20 @@ type SkipUnderlyingTypePlanner interface {
 }
 
 var elemKindToPointerTypes map[reflect.Kind]reflect.Type = map[reflect.Kind]reflect.Type{
-	reflect.Int:     reflect.TypeOf(new(int)),
-	reflect.Int8:    reflect.TypeOf(new(int8)),
-	reflect.Int16:   reflect.TypeOf(new(int16)),
-	reflect.Int32:   reflect.TypeOf(new(int32)),
-	reflect.Int64:   reflect.TypeOf(new(int64)),
-	reflect.Uint:    reflect.TypeOf(new(uint)),
-	reflect.Uint8:   reflect.TypeOf(new(uint8)),
-	reflect.Uint16:  reflect.TypeOf(new(uint16)),
-	reflect.Uint32:  reflect.TypeOf(new(uint32)),
-	reflect.Uint64:  reflect.TypeOf(new(uint64)),
-	reflect.Float32: reflect.TypeOf(new(float32)),
-	reflect.Float64: reflect.TypeOf(new(float64)),
-	reflect.String:  reflect.TypeOf(new(string)),
-	reflect.Bool:    reflect.TypeOf(new(bool)),
+	reflect.Int:     reflect.TypeFor[*int](),
+	reflect.Int8:    reflect.TypeFor[*int8](),
+	reflect.Int16:   reflect.TypeFor[*int16](),
+	reflect.Int32:   reflect.TypeFor[*int32](),
+	reflect.Int64:   reflect.TypeFor[*int64](),
+	reflect.Uint:    reflect.TypeFor[*uint](),
+	reflect.Uint8:   reflect.TypeFor[*uint8](),
+	reflect.Uint16:  reflect.TypeFor[*uint16](),
+	reflect.Uint32:  reflect.TypeFor[*uint32](),
+	reflect.Uint64:  reflect.TypeFor[*uint64](),
+	reflect.Float32: reflect.TypeFor[*float32](),
+	reflect.Float64: reflect.TypeFor[*float64](),
+	reflect.String:  reflect.TypeFor[*string](),
+	reflect.Bool:    reflect.TypeFor[*bool](),
 }
 
 type underlyingTypeScanPlan struct {
@@ -560,7 +574,7 @@ func TryFindUnderlyingTypeScanPlan(dst any) (plan WrappedScanPlanNextSetter, nex
 
 	dstValue := reflect.ValueOf(dst)
 
-	if dstValue.Kind() == reflect.Ptr {
+	if dstValue.Kind() == reflect.Pointer {
 		var elemValue reflect.Value
 		if dstValue.IsNil() {
 			elemValue = reflect.New(dstValue.Type().Elem()).Elem()
@@ -571,8 +585,7 @@ func TryFindUnderlyingTypeScanPlan(dst any) (plan WrappedScanPlanNextSetter, nex
 		if nextDstType == nil {
 			if elemValue.Kind() == reflect.Slice {
 				if elemValue.Type().Elem().Kind() == reflect.Uint8 {
-					var v *[]byte
-					nextDstType = reflect.TypeOf(v)
+					nextDstType = reflect.TypeFor[*[]byte]()
 				}
 			}
 
@@ -901,10 +914,10 @@ func (plan *pointerEmptyInterfaceScanPlan) Scan(src []byte, dst any) error {
 	return nil
 }
 
-// TryWrapStructPlan tries to wrap a struct with a wrapper that implements CompositeIndexGetter.
+// TryWrapStructScanPlan tries to wrap a struct with a wrapper that implements CompositeIndexGetter.
 func TryWrapStructScanPlan(target any) (plan WrappedScanPlanNextSetter, nextValue any, ok bool) {
 	targetValue := reflect.ValueOf(target)
-	if targetValue.Kind() != reflect.Ptr {
+	if targetValue.Kind() != reflect.Pointer {
 		return nil, nil, false
 	}
 
@@ -951,12 +964,24 @@ func (plan *wrapAnyPtrStructScanPlan) Scan(src []byte, target any) error {
 func TryWrapPtrSliceScanPlan(target any) (plan WrappedScanPlanNextSetter, nextValue any, ok bool) {
 	// Avoid using reflect path for common types.
 	switch target := target.(type) {
+	case *[]int8:
+		return &wrapPtrSliceScanPlan[int8]{}, (*FlatArray[int8])(target), true
 	case *[]int16:
 		return &wrapPtrSliceScanPlan[int16]{}, (*FlatArray[int16])(target), true
 	case *[]int32:
 		return &wrapPtrSliceScanPlan[int32]{}, (*FlatArray[int32])(target), true
 	case *[]int64:
 		return &wrapPtrSliceScanPlan[int64]{}, (*FlatArray[int64])(target), true
+	case *[]int:
+		return &wrapPtrSliceScanPlan[int]{}, (*FlatArray[int])(target), true
+	case *[]uint16:
+		return &wrapPtrSliceScanPlan[uint16]{}, (*FlatArray[uint16])(target), true
+	case *[]uint32:
+		return &wrapPtrSliceScanPlan[uint32]{}, (*FlatArray[uint32])(target), true
+	case *[]uint64:
+		return &wrapPtrSliceScanPlan[uint64]{}, (*FlatArray[uint64])(target), true
+	case *[]uint:
+		return &wrapPtrSliceScanPlan[uint]{}, (*FlatArray[uint])(target), true
 	case *[]float32:
 		return &wrapPtrSliceScanPlan[float32]{}, (*FlatArray[float32])(target), true
 	case *[]float64:
@@ -965,10 +990,14 @@ func TryWrapPtrSliceScanPlan(target any) (plan WrappedScanPlanNextSetter, nextVa
 		return &wrapPtrSliceScanPlan[string]{}, (*FlatArray[string])(target), true
 	case *[]time.Time:
 		return &wrapPtrSliceScanPlan[time.Time]{}, (*FlatArray[time.Time])(target), true
+	case *[]bool:
+		return &wrapPtrSliceScanPlan[bool]{}, (*FlatArray[bool])(target), true
+	case *[][16]byte:
+		return &wrapPtrSliceScanPlan[[16]byte]{}, (*FlatArray[[16]byte])(target), true
 	}
 
 	targetType := reflect.TypeOf(target)
-	if targetType.Kind() != reflect.Ptr {
+	if targetType.Kind() != reflect.Pointer {
 		return nil, nil, false
 	}
 
@@ -1004,7 +1033,7 @@ func (plan *wrapPtrSliceReflectScanPlan) Scan(src []byte, target any) error {
 // TryWrapPtrMultiDimSliceScanPlan tries to wrap a pointer to a multi-dimension slice.
 func TryWrapPtrMultiDimSliceScanPlan(target any) (plan WrappedScanPlanNextSetter, nextValue any, ok bool) {
 	targetValue := reflect.ValueOf(target)
-	if targetValue.Kind() != reflect.Ptr {
+	if targetValue.Kind() != reflect.Pointer {
 		return nil, nil, false
 	}
 
@@ -1013,9 +1042,8 @@ func TryWrapPtrMultiDimSliceScanPlan(target any) (plan WrappedScanPlanNextSetter
 	if targetElemValue.Kind() == reflect.Slice {
 		elemElemKind := targetElemValue.Type().Elem().Kind()
 		if elemElemKind == reflect.Slice {
-			if !isRagged(targetElemValue) {
-				return &wrapPtrMultiDimSliceScanPlan{}, &anyMultiDimSliceArray{slice: targetValue.Elem()}, true
-			}
+			// The existing contents of the target do not matter because SetDimensions replaces them.
+			return &wrapPtrMultiDimSliceScanPlan{}, &anyMultiDimSliceArray{slice: targetElemValue}, true
 		}
 	}
 
@@ -1035,7 +1063,7 @@ func (plan *wrapPtrMultiDimSliceScanPlan) Scan(src []byte, target any) error {
 // TryWrapPtrArrayScanPlan tries to wrap a pointer to a single dimension array.
 func TryWrapPtrArrayScanPlan(target any) (plan WrappedScanPlanNextSetter, nextValue any, ok bool) {
 	targetValue := reflect.ValueOf(target)
-	if targetValue.Kind() != reflect.Ptr {
+	if targetValue.Kind() != reflect.Pointer {
 		return nil, nil, false
 	}
 
@@ -1077,8 +1105,7 @@ func (m *Map) planScan(oid uint32, formatCode int16, target any, depth int) Scan
 
 	switch formatCode {
 	case BinaryFormatCode:
-		switch target.(type) {
-		case *string:
+		if _, ok := target.(*string); ok {
 			switch oid {
 			case TextOID, VarcharOID:
 				return scanPlanString{}
@@ -1135,10 +1162,18 @@ func (m *Map) planScan(oid uint32, formatCode int16, target any, depth int) Scan
 		}
 	}
 
-	if dt != nil {
-		if _, ok := target.(*any); ok {
-			return &pointerEmptyInterfaceScanPlan{codec: dt.Codec, m: m, oid: oid, formatCode: formatCode}
+	if _, ok := target.(*any); ok {
+		var codec Codec
+		if dt != nil {
+			codec = dt.Codec
+		} else {
+			if formatCode == TextFormatCode {
+				codec = TextCodec{}
+			} else {
+				codec = ByteaCodec{}
+			}
 		}
+		return &pointerEmptyInterfaceScanPlan{codec: codec, m: m, oid: oid, formatCode: formatCode}
 	}
 
 	return &scanPlanFail{m: m, oid: oid, formatCode: formatCode}
@@ -1193,6 +1228,15 @@ func (m *Map) planEncodeDepth(oid uint32, format int16, value any, depth int) En
 	// Guard against infinite recursion.
 	if depth > 8 {
 		return nil
+	}
+
+	// These reflection wrappers erase the element type of the value they wrap. A plan memoized under the wrapper's
+	// own reflect.Type would be reused for values with a different element type. For example, the one-dimensional
+	// plan built for []*float64 would be reused for [][]float64 instead of falling through to the multi-dimensional
+	// wrapper. Skip the cache for them; concrete caller types are still memoized.
+	switch value.(type) {
+	case anySliceArrayReflect, anyArrayArrayReflect, *anyMultiDimSliceArray:
+		return m.planEncode(oid, format, value, depth)
 	}
 
 	oidMemo := m.memoizedEncodePlans[oid]
@@ -1356,7 +1400,7 @@ func TryWrapDerefPointerEncodePlan(value any) (plan WrappedEncodePlanNextSetter,
 		return nil, nil, false
 	}
 
-	if valueType := reflect.TypeOf(value); valueType != nil && valueType.Kind() == reflect.Ptr {
+	if valueType := reflect.TypeOf(value); valueType != nil && valueType.Kind() == reflect.Pointer {
 		return &derefPointerEncodePlan{}, reflect.New(valueType.Elem()).Elem().Interface(), true
 	}
 
@@ -1364,23 +1408,23 @@ func TryWrapDerefPointerEncodePlan(value any) (plan WrappedEncodePlanNextSetter,
 }
 
 var kindToTypes map[reflect.Kind]reflect.Type = map[reflect.Kind]reflect.Type{
-	reflect.Int:     reflect.TypeOf(int(0)),
-	reflect.Int8:    reflect.TypeOf(int8(0)),
-	reflect.Int16:   reflect.TypeOf(int16(0)),
-	reflect.Int32:   reflect.TypeOf(int32(0)),
-	reflect.Int64:   reflect.TypeOf(int64(0)),
-	reflect.Uint:    reflect.TypeOf(uint(0)),
-	reflect.Uint8:   reflect.TypeOf(uint8(0)),
-	reflect.Uint16:  reflect.TypeOf(uint16(0)),
-	reflect.Uint32:  reflect.TypeOf(uint32(0)),
-	reflect.Uint64:  reflect.TypeOf(uint64(0)),
-	reflect.Float32: reflect.TypeOf(float32(0)),
-	reflect.Float64: reflect.TypeOf(float64(0)),
-	reflect.String:  reflect.TypeOf(""),
-	reflect.Bool:    reflect.TypeOf(false),
+	reflect.Int:     reflect.TypeFor[int](),
+	reflect.Int8:    reflect.TypeFor[int8](),
+	reflect.Int16:   reflect.TypeFor[int16](),
+	reflect.Int32:   reflect.TypeFor[int32](),
+	reflect.Int64:   reflect.TypeFor[int64](),
+	reflect.Uint:    reflect.TypeFor[uint](),
+	reflect.Uint8:   reflect.TypeFor[uint8](),
+	reflect.Uint16:  reflect.TypeFor[uint16](),
+	reflect.Uint32:  reflect.TypeFor[uint32](),
+	reflect.Uint64:  reflect.TypeFor[uint64](),
+	reflect.Float32: reflect.TypeFor[float32](),
+	reflect.Float64: reflect.TypeFor[float64](),
+	reflect.String:  reflect.TypeFor[string](),
+	reflect.Bool:    reflect.TypeFor[bool](),
 }
 
-var byteSliceType = reflect.TypeOf([]byte{})
+var byteSliceType = reflect.TypeFor[[]byte]()
 
 type underlyingTypeEncodePlan struct {
 	nextValueType reflect.Type
@@ -1431,6 +1475,24 @@ func TryWrapFindUnderlyingTypeEncodePlan(value any) (plan WrappedEncodePlanNextS
 		if refValue.Type() != underlyingArrayType {
 			return &underlyingTypeEncodePlan{nextValueType: underlyingArrayType}, refValue.Convert(underlyingArrayType).Interface(), true
 		}
+	}
+
+	return nil, nil, false
+}
+
+// TryWrapStringerEncodePlan tries to wrap a fmt.Stringer type with a wrapper that provides TextValuer. This is
+// intentionally a separate function from TryWrapBuiltinTypeEncodePlan so it can be ordered after
+// TryWrapFindUnderlyingTypeEncodePlan. This ensures that named types with an underlying builtin type (e.g. type MyEnum
+// int32 with a String() method) prefer encoding via the underlying type's codec (e.g. as an integer) rather than via
+// Stringer. Stringer is only used as a fallback when no type-specific encoding plan succeeds.
+// (https://github.com/jackc/pgx/discussions/2527)
+func TryWrapStringerEncodePlan(value any) (plan WrappedEncodePlanNextSetter, nextValue any, ok bool) {
+	if _, ok := value.(driver.Valuer); ok {
+		return nil, nil, false
+	}
+
+	if s, ok := value.(fmt.Stringer); ok {
+		return &wrapFmtStringerEncodePlan{}, fmtStringerWrapper{s}, true
 	}
 
 	return nil, nil, false
@@ -1496,8 +1558,6 @@ func TryWrapBuiltinTypeEncodePlan(value any) (plan WrappedEncodePlanNextSetter, 
 		return &wrapByte16EncodePlan{}, byte16Wrapper(value), true
 	case []byte:
 		return &wrapByteSliceEncodePlan{}, byteSliceWrapper(value), true
-	case fmt.Stringer:
-		return &wrapFmtStringerEncodePlan{}, fmtStringerWrapper{value}, true
 	}
 
 	return nil, nil, false
@@ -1634,13 +1694,34 @@ func (plan *wrapStringEncodePlan) Encode(value any, buf []byte) (newBuf []byte, 
 }
 
 type wrapTimeEncodePlan struct {
+	next timeEncodePlan
+}
+
+// timeEncodePlan is an EncodePlan that can encode a time.Time without a timeWrapper.
+type timeEncodePlan interface {
+	encodeTime(t time.Time, buf []byte) ([]byte, error)
+}
+
+// timeWrapperEncodePlan encodes a time.Time as a timeWrapper with an EncodePlan
+// that does not implement timeEncodePlan.
+type timeWrapperEncodePlan struct {
 	next EncodePlan
 }
 
-func (plan *wrapTimeEncodePlan) SetNext(next EncodePlan) { plan.next = next }
+func (plan timeWrapperEncodePlan) encodeTime(t time.Time, buf []byte) ([]byte, error) {
+	return plan.next.Encode(timeWrapper(t), buf)
+}
+
+func (plan *wrapTimeEncodePlan) SetNext(next EncodePlan) {
+	if p, ok := next.(timeEncodePlan); ok {
+		plan.next = p
+		return
+	}
+	plan.next = timeWrapperEncodePlan{next: next}
+}
 
 func (plan *wrapTimeEncodePlan) Encode(value any, buf []byte) (newBuf []byte, err error) {
-	return plan.next.Encode(timeWrapper(value.(time.Time)), buf)
+	return plan.next.encodeTime(value.(time.Time), buf)
 }
 
 type wrapDurationEncodePlan struct {
@@ -1743,7 +1824,7 @@ func (plan *wrapFmtStringerEncodePlan) Encode(value any, buf []byte) (newBuf []b
 	return plan.next.Encode(fmtStringerWrapper{value.(fmt.Stringer)}, buf)
 }
 
-// TryWrapStructPlan tries to wrap a struct with a wrapper that implements CompositeIndexGetter.
+// TryWrapStructEncodePlan tries to wrap a struct with a wrapper that implements CompositeIndexGetter.
 func TryWrapStructEncodePlan(value any) (plan WrappedEncodePlanNextSetter, nextValue any, ok bool) {
 	if _, ok := value.(driver.Valuer); ok {
 		return nil, nil, false
@@ -1800,20 +1881,36 @@ func TryWrapSliceEncodePlan(value any) (plan WrappedEncodePlanNextSetter, nextVa
 
 	// Avoid using reflect path for common types.
 	switch value := value.(type) {
+	case []int8:
+		return &wrapSliceEncodePlan[int8]{}, FlatArray[int8](value), true
 	case []int16:
-		return &wrapSliceEncodePlan[int16]{}, (FlatArray[int16])(value), true
+		return &wrapSliceEncodePlan[int16]{}, FlatArray[int16](value), true
 	case []int32:
-		return &wrapSliceEncodePlan[int32]{}, (FlatArray[int32])(value), true
+		return &wrapSliceEncodePlan[int32]{}, FlatArray[int32](value), true
 	case []int64:
-		return &wrapSliceEncodePlan[int64]{}, (FlatArray[int64])(value), true
+		return &wrapSliceEncodePlan[int64]{}, FlatArray[int64](value), true
+	case []int:
+		return &wrapSliceEncodePlan[int]{}, FlatArray[int](value), true
+	case []uint16:
+		return &wrapSliceEncodePlan[uint16]{}, FlatArray[uint16](value), true
+	case []uint32:
+		return &wrapSliceEncodePlan[uint32]{}, FlatArray[uint32](value), true
+	case []uint64:
+		return &wrapSliceEncodePlan[uint64]{}, FlatArray[uint64](value), true
+	case []uint:
+		return &wrapSliceEncodePlan[uint]{}, FlatArray[uint](value), true
 	case []float32:
-		return &wrapSliceEncodePlan[float32]{}, (FlatArray[float32])(value), true
+		return &wrapSliceEncodePlan[float32]{}, FlatArray[float32](value), true
 	case []float64:
-		return &wrapSliceEncodePlan[float64]{}, (FlatArray[float64])(value), true
+		return &wrapSliceEncodePlan[float64]{}, FlatArray[float64](value), true
 	case []string:
-		return &wrapSliceEncodePlan[string]{}, (FlatArray[string])(value), true
+		return &wrapSliceEncodePlan[string]{}, FlatArray[string](value), true
 	case []time.Time:
-		return &wrapSliceEncodePlan[time.Time]{}, (FlatArray[time.Time])(value), true
+		return &wrapSliceEncodePlan[time.Time]{}, FlatArray[time.Time](value), true
+	case []bool:
+		return &wrapSliceEncodePlan[bool]{}, FlatArray[bool](value), true
+	case [][16]byte:
+		return &wrapSliceEncodePlan[[16]byte]{}, FlatArray[[16]byte](value), true
 	}
 
 	if valueType := reflect.TypeOf(value); valueType != nil && valueType.Kind() == reflect.Slice {
@@ -1833,7 +1930,7 @@ type wrapSliceEncodePlan[T any] struct {
 func (plan *wrapSliceEncodePlan[T]) SetNext(next EncodePlan) { plan.next = next }
 
 func (plan *wrapSliceEncodePlan[T]) Encode(value any, buf []byte) (newBuf []byte, err error) {
-	return plan.next.Encode((FlatArray[T])(value.([]T)), buf)
+	return plan.next.Encode(FlatArray[T](value.([]T)), buf)
 }
 
 type wrapSliceEncodeReflectPlan struct {
@@ -1879,8 +1976,16 @@ type wrapMultiDimSliceEncodePlan struct {
 func (plan *wrapMultiDimSliceEncodePlan) SetNext(next EncodePlan) { plan.next = next }
 
 func (plan *wrapMultiDimSliceEncodePlan) Encode(value any, buf []byte) (newBuf []byte, err error) {
+	sliceValue := reflect.ValueOf(value)
+
+	// Plans are memoized by type, but whether a slice is ragged depends on its value. So it must be checked for every
+	// value, not only when planning. Otherwise, elements could be silently dropped or Index could panic.
+	if isRagged(sliceValue) {
+		return nil, fmt.Errorf("cannot encode ragged multi-dimensional slice %T", value)
+	}
+
 	w := anyMultiDimSliceArray{
-		slice: reflect.ValueOf(value),
+		slice: sliceValue,
 	}
 
 	return plan.next.Encode(&w, buf)
@@ -1972,6 +2077,9 @@ func (m *Map) Encode(oid uint32, formatCode int16, value any, buf []byte) (newBu
 //
 // This uses the type of v to look up the PostgreSQL OID that v presumably came from. This means v must be registered
 // with m by calling RegisterDefaultPgType.
+//
+// As of Go 1.27, database/sql calls the driver directly to scan columns when using pgx's stdlib package, so this is
+// no longer necessary. The stdlib package then scans into v as if v had been passed directly, using m.
 func (m *Map) SQLScanner(v any) sql.Scanner {
 	if s, ok := v.(sql.Scanner); ok {
 		return s
@@ -1983,6 +2091,15 @@ func (m *Map) SQLScanner(v any) sql.Scanner {
 type sqlScannerWrapper struct {
 	m *Map
 	v any
+}
+
+func init() {
+	sqlscanner.Unwrap = func(s any) (m, dst any, ok bool) {
+		if w, ok := s.(*sqlScannerWrapper); ok {
+			return w.m, w.v, true
+		}
+		return nil, nil, false
+	}
 }
 
 func (w *sqlScannerWrapper) Scan(src any) error {
@@ -1999,18 +2116,78 @@ func (w *sqlScannerWrapper) Scan(src any) error {
 		case []byte:
 			bufSrc = src
 		default:
-			bufSrc = []byte(fmt.Sprint(bufSrc))
+			// src is already decoded (e.g. int64, float64, bool, or time.Time). If w.v points to that type, assign it
+			// directly rather than round trip it through text, which could lose precision or change a time.Time's location.
+			dst := reflect.ValueOf(w.v)
+			if setDriverValue(dst, reflect.ValueOf(src)) {
+				return nil
+			}
+
+			bufSrc = driverValueToText(w.m, t, dst, src)
 		}
 	}
 
 	return w.m.Scan(t.OID, TextFormatCode, bufSrc, w.v)
 }
 
+// setDriverValue sets the value dst points to, through any number of pointers, to src if it has src's type. e.g. dst
+// can be a *time.Time or a **time.Time for a time.Time src. Like pointerPointerScanPlan, it allocates a new value for
+// each intermediate pointer rather than write through one the caller already set. It reports whether it set the value.
+func setDriverValue(dst, src reflect.Value) bool {
+	if dst.Kind() != reflect.Pointer || dst.IsNil() {
+		return false
+	}
+
+	t := dst.Type()
+	for t.Kind() == reflect.Pointer && t.Elem() != src.Type() {
+		t = t.Elem()
+	}
+	if t.Kind() != reflect.Pointer {
+		return false
+	}
+
+	for dst.Type() != t {
+		dst = dst.Elem()
+		dst.Set(reflect.New(dst.Type().Elem()))
+	}
+	dst.Elem().Set(src)
+	return true
+}
+
+// driverValueToText converts src, a driver.Value other than string or []byte (e.g. int64, float64, bool, or
+// time.Time), to text for the codec of t to scan into dst.
+func driverValueToText(m *Map, t *Type, dst reflect.Value, src any) []byte {
+	toString := dst.Kind() == reflect.Pointer && dst.Type().Elem().Kind() == reflect.String
+
+	switch src := src.(type) {
+	case time.Time:
+		// Match database/sql, which converts a time.Time to a string with RFC 3339 rather than time.Time.String.
+		if toString {
+			return src.AppendFormat(nil, time.RFC3339Nano)
+		}
+
+		// Otherwise use the format the codec parses (e.g. a PostgreSQL date or timestamptz).
+		if buf, err := m.Encode(t.OID, TextFormatCode, src, nil); err == nil {
+			return buf
+		}
+	case float64:
+		// Use decimal notation so an integer codec accepts a whole number such as 1e6, which fmt formats as "1e+06".
+		// Strings keep fmt's format, which matches database/sql.
+		if !toString {
+			return strconv.AppendFloat(nil, src, 'f', -1, 64)
+		}
+	}
+
+	// Format numbers and bools as plain text rather than encoding them with the codec, which could convert them lossily
+	// (e.g. truncate 1.9 into an int8). The codec's text parser rejects values it cannot represent.
+	return fmt.Append(nil, src)
+}
+
 var valuerReflectType = reflect.TypeFor[driver.Valuer]()
 
 // isNilDriverValuer returns true if value is any type of nil unless it implements driver.Valuer. *T is not considered to implement
 // driver.Valuer if it is only implemented by T.
-func isNilDriverValuer(value any) (isNil bool, callNilDriverValuer bool) {
+func isNilDriverValuer(value any) (isNil, callNilDriverValuer bool) {
 	if value == nil {
 		return true, false
 	}
@@ -2018,13 +2195,13 @@ func isNilDriverValuer(value any) (isNil bool, callNilDriverValuer bool) {
 	refVal := reflect.ValueOf(value)
 	kind := refVal.Kind()
 	switch kind {
-	case reflect.Chan, reflect.Func, reflect.Map, reflect.Ptr, reflect.UnsafePointer, reflect.Interface, reflect.Slice:
+	case reflect.Chan, reflect.Func, reflect.Map, reflect.Pointer, reflect.UnsafePointer, reflect.Interface, reflect.Slice:
 		if !refVal.IsNil() {
 			return false, false
 		}
 
 		if _, ok := value.(driver.Valuer); ok {
-			if kind == reflect.Ptr {
+			if kind == reflect.Pointer {
 				// The type assertion will succeed if driver.Valuer is implemented on T or *T. Check if it is implemented on *T
 				// by checking if it is not implemented on *T.
 				return true, !refVal.Type().Elem().Implements(valuerReflectType)

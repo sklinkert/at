@@ -28,7 +28,7 @@ func RegisterGSSProvider(newGSSArg NewGSSFunc) {
 
 // GSS provides GSSAPI authentication (e.g., Kerberos).
 type GSS interface {
-	GetInitToken(host string, service string) ([]byte, error)
+	GetInitToken(host, service string) ([]byte, error)
 	GetInitTokenFromSPN(spn string) ([]byte, error)
 	Continue(inToken []byte) (done bool, outToken []byte, err error)
 }
@@ -39,23 +39,23 @@ func (c *PgConn) gssAuth() error {
 	}
 	cli, err := newGSS()
 	if err != nil {
-		return err
+		return fmt.Errorf("creating GSS provider: %w", err)
 	}
 
 	var nextData []byte
-	if c.config.KerberosSpn != "" {
+	if c.runtime.KerberosSpn != "" {
 		// Use the supplied SPN if provided.
-		nextData, err = cli.GetInitTokenFromSPN(c.config.KerberosSpn)
+		nextData, err = cli.GetInitTokenFromSPN(c.runtime.KerberosSpn)
 	} else {
 		// Allow the kerberos service name to be overridden
 		service := "postgres"
-		if c.config.KerberosSrvName != "" {
-			service = c.config.KerberosSrvName
+		if c.runtime.KerberosSrvName != "" {
+			service = c.runtime.KerberosSrvName
 		}
-		nextData, err = cli.GetInitToken(c.config.Host, service)
+		nextData, err = cli.GetInitToken(c.runtime.Host, service)
 	}
 	if err != nil {
-		return err
+		return fmt.Errorf("getting GSS initial token: %w", err)
 	}
 
 	for {
@@ -74,7 +74,7 @@ func (c *PgConn) gssAuth() error {
 		var done bool
 		done, nextData, err = cli.Continue(resp.Data)
 		if err != nil {
-			return err
+			return fmt.Errorf("continuing GSS exchange: %w", err)
 		}
 		if done {
 			break

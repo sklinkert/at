@@ -10,63 +10,31 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-/*
-buildLoadDerivedTypesSQL generates the correct query for retrieving type information.
-
-	pgVersion: the major version of the PostgreSQL server
-	typeNames: the names of the types to load. If nil, load all types.
-*/
-func buildLoadDerivedTypesSQL(pgVersion int64, typeNames []string) string {
+// buildLoadDerivedTypesSQL generates the correct query for retrieving type information. pgVersion is the major version of
+// the PostgreSQL server. The query takes the names of the types to load as a text[] parameter.
+func buildLoadDerivedTypesSQL(pgVersion int64) string {
 	supportsMultirange := (pgVersion >= 14)
-	var typeNamesClause string
-
-	if typeNames == nil {
-		// This should not occur; this will not return any types
-		typeNamesClause = "= ''"
-	} else {
-		typeNamesClause = "= ANY($1)"
-	}
 	parts := make([]string, 0, 10)
 
-	// Each of the type names provided might be found in pg_class or pg_type.
-	// Additionally, it may or may not include a schema portion.
 	parts = append(parts, `
 WITH RECURSIVE
--- find the OIDs in pg_class which match one of the provided type names
-selected_classes(oid,reltype) AS (
-    -- this query uses the namespace search path, so will match type names without a schema prefix
-    SELECT pg_class.oid, pg_class.reltype
-    FROM pg_catalog.pg_class
-        LEFT JOIN pg_catalog.pg_namespace n ON n.oid = pg_class.relnamespace
-    WHERE pg_catalog.pg_table_is_visible(pg_class.oid)
-      AND relname `, typeNamesClause, `
-UNION ALL
-    -- this query will only match type names which include the schema prefix
-    SELECT pg_class.oid, pg_class.reltype
-    FROM pg_class
-    INNER JOIN pg_namespace ON (pg_class.relnamespace = pg_namespace.oid)
-    WHERE nspname || '.' || relname `, typeNamesClause, `
-),
+-- resolve the names as SQL type names, like LoadType does. An unknown name is an error.
 selected_types(oid) AS (
-    -- collect the OIDs from pg_types which correspond to the selected classes
-    SELECT reltype AS oid
-    FROM selected_classes
-UNION ALL
-    -- as well as any other type names which match our criteria
-    SELECT pg_type.oid
-    FROM pg_type
-    LEFT OUTER JOIN pg_namespace ON (pg_type.typnamespace = pg_namespace.oid)
-    WHERE typname `, typeNamesClause, `
-        OR nspname || '.' || typname `, typeNamesClause, `
+    SELECT name::regtype::oid
+    FROM unnest($1::text[]) AS name
 ),
 -- this builds a parent/child mapping of objects, allowing us to know
 -- all the child (ie: dependent) types that a parent (type) requires
 -- As can be seen, there are 3 ways this can occur (the last of which
 -- is due to being a composite class, where the composite fields are children)
-pc(parent, child) AS (
+-- Without MATERIALIZED the catalog may be scanned again for every level of nesting.
+pc(parent, child) AS MATERIALIZED (
+    -- typtype = 'b' AND typelem != 0 is not sufficient to identify an array type: some
+    -- scalar types (box, point, line, lseg, name, ...) also set typelem to describe their
+    -- internal C representation. typcategory = 'A' is the reliable "is an array" signal.
     SELECT parent.oid, parent.typelem
     FROM pg_type parent
-    WHERE parent.typtype = 'b' AND parent.typelem != 0
+    WHERE parent.typtype = 'b' AND parent.typelem != 0 AND parent.typcategory = 'A'
 UNION ALL
     SELECT parent.oid, parent.typbasetype
     FROM pg_type parent
@@ -82,15 +50,12 @@ UNION ALL
 -- Now construct a recursive query which includes a 'depth' element.
 -- This is used to ensure that the "youngest" children are registered before
 -- their parents.
+-- Deduplicate relationships at each depth so shared dependencies do not
+-- multiply the work at every level of a nested composite type.
 relationships(parent, child, depth) AS (
     SELECT DISTINCT 0::OID, selected_types.oid, 0
     FROM selected_types
-UNION ALL
-    SELECT pg_type.oid AS parent, pg_attribute.atttypid AS child, 1
-    FROM selected_classes c
-    inner join pg_type ON (c.reltype = pg_type.oid)
-    inner join pg_attribute on (c.oid = pg_attribute.attrelid)
-UNION ALL
+UNION
     SELECT pc.parent, pc.child, relationships.depth + 1
     FROM pc
     INNER JOIN relationships ON (pc.parent = relationships.child)
@@ -113,6 +78,7 @@ SELECT typname,
        typtype,
        typbasetype,
        typelem,
+       typdelim,
        pg_type.oid,`)
 	if supportsMultirange {
 		parts = append(parts, `
@@ -135,9 +101,13 @@ SELECT typname,
 	parts = append(parts, `
     LEFT OUTER JOIN composite USING (oid)
     LEFT OUTER JOIN pg_namespace ON (pg_type.typnamespace = pg_namespace.oid)
-    WHERE NOT (typtype = 'b' AND typelem = 0)`)
+    -- Only emit typtype = 'b' rows that are true arrays (typcategory = 'A'). Other base
+    -- types, including ones with a non-zero typelem for non-array reasons (box, point,
+    -- line, lseg, name, ...), already have a codec registered and must not be re-emitted,
+    -- or LoadTypes will overwrite their correct codec with a bogus ArrayCodec.
+    WHERE NOT (typtype = 'b' AND NOT (typelem != 0 AND typcategory = 'A'))`)
 	parts = append(parts, `
-    GROUP BY typname, pg_namespace.nspname, typtype, typbasetype, typelem, pg_type.oid, pg_range.rngsubtype,`)
+    GROUP BY typname, pg_namespace.nspname, typtype, typbasetype, typelem, typdelim, pg_type.oid, pg_range.rngsubtype,`)
 	if supportsMultirange {
 		parts = append(parts, `
         multirange.rngtypid,`)
@@ -150,15 +120,28 @@ SELECT typname,
 
 type derivedTypeInfo struct {
 	Oid, Typbasetype, Typelem, Rngsubtype, Rngtypid uint32
-	TypeName, Typtype, NspName                      string
+	TypeName, Typtype, NspName, Typdelim            string
 	Attnames                                        []string
 	Atttypids                                       []uint32
+}
+
+func parseTypeDelimiter(typdelim string) byte {
+	if typdelim == "" {
+		return 0
+	}
+	return typdelim[0]
 }
 
 // LoadTypes performs a single (complex) query, returning all the required
 // information to register the named types, as well as any other types directly
 // or indirectly required to complete the registration.
 // The result of this call can be passed into RegisterTypes to complete the process.
+//
+// Like LoadType, typeNames are SQL type names. Unquoted names are folded to lower case, names without a schema are looked
+// up in the search path, and it is an error if a type does not exist. For example, a type created with
+// create type "Color" must be loaded as `"Color"`, including the double quotes.
+//
+// Each type is returned under its name in the PostgreSQL catalog, both with and without the schema.
 func (c *Conn) LoadTypes(ctx context.Context, typeNames []string) ([]*pgtype.Type, error) {
 	m := c.TypeMap()
 	if len(typeNames) == 0 {
@@ -168,8 +151,8 @@ func (c *Conn) LoadTypes(ctx context.Context, typeNames []string) ([]*pgtype.Typ
 	// Disregard server version errors. This will result in
 	// the SQL not support recent structures such as multirange
 	serverVersion, _ := serverVersion(c)
-	sql := buildLoadDerivedTypesSQL(serverVersion, typeNames)
-	rows, err := c.Query(ctx, sql, QueryExecModeSimpleProtocol, typeNames)
+	sql := buildLoadDerivedTypesSQL(serverVersion)
+	rows, err := c.Query(ctx, sql, QueryResultFormats{TextFormatCode}, typeNames)
 	if err != nil {
 		return nil, fmt.Errorf("While generating load types query: %w", err)
 	}
@@ -177,7 +160,7 @@ func (c *Conn) LoadTypes(ctx context.Context, typeNames []string) ([]*pgtype.Typ
 	result := make([]*pgtype.Type, 0, 100)
 	for rows.Next() {
 		ti := derivedTypeInfo{}
-		err = rows.Scan(&ti.TypeName, &ti.NspName, &ti.Typtype, &ti.Typbasetype, &ti.Typelem, &ti.Oid, &ti.Rngtypid, &ti.Rngsubtype, &ti.Attnames, &ti.Atttypids)
+		err = rows.Scan(&ti.TypeName, &ti.NspName, &ti.Typtype, &ti.Typbasetype, &ti.Typelem, &ti.Typdelim, &ti.Oid, &ti.Rngtypid, &ti.Rngsubtype, &ti.Attnames, &ti.Atttypids)
 		if err != nil {
 			return nil, fmt.Errorf("While scanning type information: %w", err)
 		}
@@ -188,7 +171,7 @@ func (c *Conn) LoadTypes(ctx context.Context, typeNames []string) ([]*pgtype.Typ
 			if !ok {
 				return nil, fmt.Errorf("Array element OID %v not registered while loading pgtype %q", ti.Typelem, ti.TypeName)
 			}
-			type_ = &pgtype.Type{Name: ti.TypeName, OID: ti.Oid, Codec: &pgtype.ArrayCodec{ElementType: dt}}
+			type_ = &pgtype.Type{Name: ti.TypeName, OID: ti.Oid, Codec: &pgtype.ArrayCodec{ElementType: dt, Delimiter: parseTypeDelimiter(ti.Typdelim)}}
 		case "c": // composite
 			var fields []pgtype.CompositeCodecField
 			for i, fieldName := range ti.Attnames {
@@ -227,7 +210,7 @@ func (c *Conn) LoadTypes(ctx context.Context, typeNames []string) ([]*pgtype.Typ
 			return nil, fmt.Errorf("Unknown typtype %q was found while registering %q", ti.Typtype, ti.TypeName)
 		}
 
-		// the type_ is imposible to be null
+		// the type_ is impossible to be null
 		m.RegisterType(type_)
 		if ti.NspName != "" {
 			nspType := &pgtype.Type{Name: ti.NspName + "." + type_.Name, OID: type_.OID, Codec: type_.Codec}
@@ -236,6 +219,11 @@ func (c *Conn) LoadTypes(ctx context.Context, typeNames []string) ([]*pgtype.Typ
 		}
 		result = append(result, type_)
 	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("While processing rows: %w", err)
+	}
+
 	return result, nil
 }
 
