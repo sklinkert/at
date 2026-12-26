@@ -36,6 +36,10 @@ func (r *CandleRepository) FindLatest(ctx context.Context, instrument string, du
 	if err != nil {
 		return nil, err
 	}
+	for i := range candles { // PostgreSQL returns local times
+		candles[i].Start = candles[i].Start.UTC()
+		candles[i].End = candles[i].End.UTC()
+	}
 	slices.Reverse(candles)
 	return candles, nil
 }

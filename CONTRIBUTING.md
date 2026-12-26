@@ -26,6 +26,13 @@ make docker  # build the Docker image
 
 Before opening a pull request, make sure `make build`, `make cover`, `make mutation`, and `make lint` all pass. CI runs the same checks.
 
+The storage tests use SQLite. CI also runs them on PostgreSQL. To do the same locally, set `TEST_POSTGRES_DSN`; every test uses its own schema and removes it afterwards:
+
+```sh
+docker run -d --rm -p 5432:5432 -e POSTGRES_PASSWORD=test postgres:17
+TEST_POSTGRES_DSN="host=localhost user=postgres password=test dbname=postgres sslmode=disable" go test ./internal/storage
+```
+
 The minimums for coverage (`COVERAGE_MIN` in the `Makefile`) and mutation testing (`.gremlins.yaml`) may only go up. The goal for both is 85%.
 
 ## Project layout

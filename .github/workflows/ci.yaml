@@ -5,6 +5,18 @@ on: [push, pull_request]
 jobs:
   build-test-lint:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
     steps:
       - uses: actions/checkout@v4
 
@@ -30,6 +42,8 @@ jobs:
 
       - name: Test and check coverage
         run: make cover
+        env:
+          TEST_POSTGRES_DSN: host=localhost port=5432 user=postgres password=test dbname=postgres sslmode=disable
 
   mutation:
     runs-on: ubuntu-latest
