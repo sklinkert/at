@@ -19,7 +19,6 @@ type Trader struct {
 	ctx                         context.Context
 	StartTime                   time.Time
 	Instrument                  string
-	TickChan                    chan tick.Tick
 	running                     bool
 	clog                        *slog.Logger
 	broker                      broker.Broker
@@ -41,6 +40,7 @@ type Trader struct {
 	orderSubscribers            []OrderSubscriber
 	closedPositionReferences    map[string]bool
 	currencyCode                string
+	timezone                    *time.Location
 	sync.Mutex
 }
 
@@ -151,7 +151,6 @@ func New(ctx context.Context, instrument, gitRev string, options ...Option) *Tra
 		Instrument:                instrument,
 		StartTime:                 time.Now(),
 		clog:                      clog,
-		TickChan:                  make(chan tick.Tick),
 		reversedPerformanceInPips: make(map[ohlc.OHLC]float64),
 		positionBuyTime:           make(map[string]time.Time),
 		closedPositionReferences:  make(map[string]bool),
@@ -171,28 +170,35 @@ func (tr *Trader) ID() string {
 }
 
 func (tr *Trader) Start() error {
+	timezone, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		return fmt.Errorf("unable to load timezone: %w", err)
+	}
+
+	tr.Lock()
 	if tr.running {
+		tr.Unlock()
 		return errors.New("already running")
 	}
 	tr.running = true
-	tr.clog.Info("Starting trader")
+	tr.timezone = timezone
+	tr.Unlock()
 
-	go tr.receiveTicks()
-	tr.broker.ListenToPriceFeed(tr.TickChan)
+	tr.clog.Info("Starting trader")
+	tr.broker.ListenToPriceFeed(tr.receiveTick)
 
 	return nil
 }
 
 func (tr *Trader) Stop() error {
+	tr.Lock()
+	defer tr.Unlock()
+
 	if !tr.running {
 		return errors.New("already stopped")
 	}
 	tr.clog.Info("Stopping trader")
 
-	tr.Lock()
-	defer tr.Unlock()
-
-	close(tr.TickChan)
 	tr.running = false
 	tr.printPositionPerformanceByNotes()
 
@@ -245,29 +251,26 @@ func (tr *Trader) persistCandle(candle ohlc.OHLC) {
 	}
 }
 
-func (tr *Trader) receiveTicks() {
-	var locBerlin, err = time.LoadLocation("Europe/Berlin")
-	if err != nil {
-		panic(fmt.Sprintf("Unable to load Europe/Berlin timezone: %v", err))
+func (tr *Trader) receiveTick(currentTick tick.Tick) {
+	tr.Lock()
+	defer tr.Unlock()
+
+	if !tr.running {
+		return
 	}
 
-	for currentTick := range tr.TickChan {
-		if tr.tickRepository != nil {
-			go tr.persistTick(currentTick)
-		}
-		currentTick.Datetime = currentTick.Datetime.In(locBerlin)
-
-		if err := currentTick.Validate(); err != nil {
-			tr.clog.Debug(fmt.Sprintf("Invalid tick data received: %+v", currentTick), "error", err)
-			continue
-		}
-
-		//tr.clog.Debugf("New tick received %s", currentTick.String())
-		tr.Lock()
-		tr.processTodayCandle(currentTick)
-		tr.processTick(currentTick)
-		tr.Unlock()
+	if tr.tickRepository != nil {
+		go tr.persistTick(currentTick)
 	}
+	currentTick.Datetime = currentTick.Datetime.In(tr.timezone)
+
+	if err := currentTick.Validate(); err != nil {
+		tr.clog.Debug(fmt.Sprintf("Invalid tick data received: %+v", currentTick), "error", err)
+		return
+	}
+
+	tr.processTodayCandle(currentTick)
+	tr.processTick(currentTick)
 }
 
 func (tr *Trader) processTick(currentTick tick.Tick) {

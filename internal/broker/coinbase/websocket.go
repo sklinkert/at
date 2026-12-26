@@ -48,9 +48,7 @@ func (cb *Coinbase) setupConnection() (*ws.Conn, error) {
 	return wsConn, nil
 }
 
-func (cb *Coinbase) ListenToPriceFeed(tickChan chan tick.Tick) {
-	defer close(tickChan)
-
+func (cb *Coinbase) ListenToPriceFeed(onTick func(tick.Tick)) {
 	const defaultRetryDelay = time.Second * 5
 	const maxRetryDelay = time.Hour
 
@@ -102,7 +100,7 @@ func (cb *Coinbase) ListenToPriceFeed(tickChan chan tick.Tick) {
 				continue
 			}
 
-			tickChan <- tickData
+			onTick(tickData)
 		}
 	}
 }
