@@ -139,8 +139,7 @@ func main() {
 		dataFeed = backtest.WithTickDataFiles(conf.importHistDataCSVFiles)
 	}
 
-	periodFrom := time.Date(conf.yearFrom, time.Month(conf.monthFrom), 1, 0, 0, 0, 0, time.UTC)
-	periodTo := time.Date(conf.yearTo, time.Month(conf.monthTo), 31, 23, 23, 59, 0, time.UTC)
+	periodFrom, periodTo := backtestPeriod(conf.yearFrom, conf.monthFrom, conf.yearTo, conf.monthTo)
 
 	var priceDBOption backtest.Option
 	switch conf.priceSource {
