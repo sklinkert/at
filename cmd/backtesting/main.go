@@ -9,6 +9,8 @@ import (
 	"github.com/lfritz/env"
 	"github.com/shopspring/decimal"
 	"github.com/sklinkert/at/internal/broker/backtest"
+	chart "github.com/sklinkert/at/internal/chart"
+	"github.com/sklinkert/at/internal/chart/amcharts"
 	"github.com/sklinkert/at/internal/paperwallet"
 	"github.com/sklinkert/at/internal/storage"
 	"github.com/sklinkert/at/internal/strategy"
@@ -23,8 +25,6 @@ import (
 	"github.com/sklinkert/at/internal/strategy/sma10"
 	"github.com/sklinkert/at/internal/strategy/stochrsi"
 	"github.com/sklinkert/at/internal/trader"
-	chart "github.com/sklinkert/at/pkg/chart"
-	"github.com/sklinkert/at/pkg/chart/amcharts"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )

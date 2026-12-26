@@ -1,11 +1,11 @@
-package amcharts
+package plotly
 
 import (
 	"bytes"
 	"github.com/AMekss/assert"
 	"github.com/shopspring/decimal"
 	"github.com/sklinkert/at/internal/broker"
-	"github.com/sklinkert/at/pkg/chart"
+	"github.com/sklinkert/at/internal/chart"
 	"github.com/sklinkert/at/pkg/ohlc"
 	"testing"
 	"time"
@@ -28,7 +28,7 @@ func TestChart_RenderChart(t *testing.T) {
 	var c chart.Chart
 	var candles = getCandlesLong(5)
 
-	c = NewChart("EURUSD")
+	c = NewChart()
 	for _, candle := range candles {
 		c.OnCandle(*candle)
 	}
@@ -36,6 +36,7 @@ func TestChart_RenderChart(t *testing.T) {
 	position := broker.Position{
 		PerformanceRecordID: 0,
 		Size:                1,
+		BuyPrice:            decimal.NewFromFloat(1.0),
 		CandleBuyTime:       candles[0].Start,
 		CandleSellTime:      candles[1].Start,
 	}

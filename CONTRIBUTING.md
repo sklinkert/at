@@ -32,7 +32,8 @@ Before opening a pull request, make sure `make build`, `make test`, and `make li
 - `internal/trader` — the orchestrator connecting brokers and strategies
 - `internal/storage` — GORM implementations of the trader's repository interfaces
 - `pkg/indicator` — the `Indicator` interface and implementations
-- `pkg/{ohlc,tick,eo,chart,...}` — supporting libraries
+- `internal/{chart,helper}` — chart rendering and price calculations
+- `pkg/{ohlc,tick,eo,...}` — supporting libraries, must not import `internal/`
 
 ## Adding a strategy
 

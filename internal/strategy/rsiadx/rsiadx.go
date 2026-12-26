@@ -4,9 +4,9 @@ import (
 	"log/slog"
 
 	"github.com/sklinkert/at/internal/broker"
+	"github.com/sklinkert/at/internal/helper"
 	"github.com/sklinkert/at/internal/strategy"
 	"github.com/sklinkert/at/pkg/eo"
-	"github.com/sklinkert/at/pkg/helper"
 	indicatoradx "github.com/sklinkert/at/pkg/indicator/adx"
 	indicatorrsi "github.com/sklinkert/at/pkg/indicator/rsi"
 	"github.com/sklinkert/at/pkg/ohlc"

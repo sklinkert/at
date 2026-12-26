@@ -69,7 +69,7 @@ The `Trader` is the nerve center: it receives prices from a broker, forwards the
 - **`internal/storage`** — GORM implementations of the repositories that [`internal/trader`](internal/trader/repository.go) uses for candles, ticks, and performance records.
 - **`pkg/indicator`** — the [`Indicator`](pkg/indicator/indicator.go) interface and implementations (SMA, RSI, ADX, Stoch, StochRSI) wrapping [go-talib](https://github.com/markcheno/go-talib).
 - **`pkg/eo`** — environment overlays that adapt a strategy to market volatility (e.g. require a stronger signal in dangerous conditions).
-- **`pkg/chart`** — renders the equity curve and price chart as HTML.
+- **`internal/chart`** — renders the equity curve and price chart as HTML.
 
 New to the code? Start with the [`Strategy`](internal/strategy/strategy.go) interface, then read [`internal/strategy/rsi`](internal/strategy/rsi) as a worked example.
 
