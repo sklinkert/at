@@ -1,9 +1,22 @@
+SHELL := bash
+
 GO ?= go
 GOLANGCI_LINT ?= golangci-lint
 PACKAGES := ./...
 GOFMT_DIRS := cmd internal pkg
 
-.PHONY: build test vet fmt fmt-check lint tidy docker clean help
+GREMLINS ?= gremlins
+GREMLINS_VERSION := v0.10.2
+
+# Raise it with every test PR; the goal is 85.
+COVERAGE_MIN := 51
+# Entry points and live broker connections are excluded, as in .gremlins.yaml.
+COVERAGE_PACKAGES = $(shell $(GO) list ./... | grep -vE '/cmd/|/internal/broker/(ig|coinbase)$$')
+comma := ,
+empty :=
+space := $(empty) $(empty)
+
+.PHONY: build test cover mutation install-gremlins vet fmt fmt-check lint tidy docker clean help
 
 ## build: compile all packages
 build:
@@ -12,6 +25,25 @@ build:
 ## test: run tests with the race detector and coverage
 test:
 	$(GO) test -race -cover $(PACKAGES)
+
+## cover: run tests and fail if coverage is below COVERAGE_MIN
+cover:
+	set -o pipefail; $(GO) test -race -coverpkg=$(subst $(space),$(comma),$(strip $(COVERAGE_PACKAGES))) -coverprofile=coverage.out $(PACKAGES) | sed 's/ of statements in .*//'
+	@$(GO) tool cover -func=coverage.out | awk -v min=$(COVERAGE_MIN) ' \
+		$$1 == "total:" { found = 1; total = $$3 + 0 } \
+		END { \
+			if (!found) { print "No coverage data found"; exit 1 } \
+			printf "Coverage: %.1f%% (minimum %s%%)\n", total, min; \
+			exit total < min \
+		}'
+
+## mutation: change the code in small ways and fail if the tests notice too few of the changes
+mutation:
+	$(GREMLINS) unleash --output-statuses l .
+
+## install-gremlins: install the mutation testing tool (needs a newer Go than this project)
+install-gremlins:
+	GOTOOLCHAIN=auto $(GO) install github.com/go-gremlins/gremlins/cmd/gremlins@$(GREMLINS_VERSION)
 
 ## vet: run go vet
 vet:
