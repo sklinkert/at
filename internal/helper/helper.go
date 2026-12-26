@@ -55,15 +55,3 @@ func CalcTargetPriceByPercentage(price, percentage decimal.Decimal, orderDirecti
 func SlippageAbsolute(expectedPrice, realPrice decimal.Decimal) decimal.Decimal {
 	return realPrice.Sub(expectedPrice)
 }
-
-func GetMedian(n []float64) float64 {
-	return GetPercentile(n, 50)
-}
-
-func GetPercentile(n []float64, percentile int) float64 {
-	var pos = int(float64(len(n)) / float64(100) * float64(percentile))
-	if pos < 1 {
-		pos = 1
-	}
-	return n[pos-1]
-}

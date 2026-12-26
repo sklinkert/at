@@ -6,7 +6,7 @@ import (
 	"sort"
 
 	"github.com/shopspring/decimal"
-	"github.com/sklinkert/at/pkg/helper"
+	"github.com/sklinkert/at/internal/helper"
 )
 
 // getTotalPerformanceInPips return total performance of closed positions

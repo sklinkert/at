@@ -38,3 +38,13 @@ func generateCandle(diff float64) *ohlc.OHLC {
 	candle.ForceClose()
 	return candle
 }
+
+func TestPercentile(t *testing.T) {
+	sorted := []float64{10, 20, 30, 40}
+	assert.EqualFloat64(t, 10, percentile(sorted, 0))
+	assert.EqualFloat64(t, 10, percentile(sorted, 25))
+	assert.EqualFloat64(t, 20, percentile(sorted, 50))
+	assert.EqualFloat64(t, 30, percentile(sorted, 75))
+	assert.EqualFloat64(t, 40, percentile(sorted, 100))
+	assert.EqualFloat64(t, 7, percentile([]float64{7}, 25))
+}

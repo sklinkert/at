@@ -6,8 +6,8 @@ import (
 	"time"
 
 	"github.com/sklinkert/at/internal/broker"
+	"github.com/sklinkert/at/internal/helper"
 	"github.com/sklinkert/at/internal/strategy"
-	"github.com/sklinkert/at/pkg/helper"
 	"github.com/sklinkert/at/pkg/indicator/sma"
 	"github.com/sklinkert/at/pkg/ohlc"
 	"github.com/sklinkert/at/pkg/tick"

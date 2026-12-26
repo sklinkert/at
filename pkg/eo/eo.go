@@ -5,7 +5,6 @@ import (
 	"sort"
 
 	ring "github.com/falzm/golang-ring"
-	"github.com/sklinkert/at/pkg/helper"
 	"github.com/sklinkert/at/pkg/ohlc"
 )
 
@@ -63,9 +62,9 @@ func (eo *EnvironmentOverlay) riskLevel() RiskLevel {
 	sort.Float64s(sortedPriceChanges)
 
 	var (
-		priceChangeQ1 = helper.GetPercentile(sortedPriceChanges, 25)
-		priceChangeQ2 = helper.GetPercentile(sortedPriceChanges, 50)
-		priceChangeQ3 = helper.GetPercentile(sortedPriceChanges, 75)
+		priceChangeQ1 = percentile(sortedPriceChanges, 25)
+		priceChangeQ2 = percentile(sortedPriceChanges, 50)
+		priceChangeQ3 = percentile(sortedPriceChanges, 75)
 	)
 
 	if lastPriceChange < priceChangeQ1 {
@@ -94,4 +93,13 @@ func (eo *EnvironmentOverlay) RSI() (upperThreshold, lowerThreshold float64) {
 	default:
 		panic(fmt.Sprintf("Unsupported risk level %d", int(riskLevel)))
 	}
+}
+
+// percentile returns the value at the given percentile of an ascending list.
+func percentile(sorted []float64, percent int) float64 {
+	var pos = int(float64(len(sorted)) / float64(100) * float64(percent))
+	if pos < 1 {
+		pos = 1
+	}
+	return sorted[pos-1]
 }

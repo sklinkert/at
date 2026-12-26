@@ -9,7 +9,7 @@ import (
 
 	"github.com/shopspring/decimal"
 	"github.com/sklinkert/at/internal/broker"
-	"github.com/sklinkert/at/pkg/helper"
+	"github.com/sklinkert/at/internal/helper"
 )
 
 func (b *Backtest) writeCSV() {

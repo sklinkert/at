@@ -5,8 +5,8 @@ import (
 
 	"github.com/shopspring/decimal"
 	"github.com/sklinkert/at/internal/broker"
+	"github.com/sklinkert/at/internal/helper"
 	"github.com/sklinkert/at/internal/strategy"
-	"github.com/sklinkert/at/pkg/helper"
 	indicatorrsi "github.com/sklinkert/at/pkg/indicator/rsi"
 	"github.com/sklinkert/at/pkg/indicator/sma"
 	"github.com/sklinkert/at/pkg/ohlc"

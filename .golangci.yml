@@ -2,6 +2,7 @@ version: "2"
 
 linters:
   enable:
+    - depguard
     - errcheck
     - govet
     - ineffassign
@@ -10,6 +11,14 @@ linters:
     - misspell
     - unconvert
   settings:
+    depguard:
+      rules:
+        pkg:
+          files:
+            - "**/pkg/**"
+          deny:
+            - pkg: github.com/sklinkert/at/internal
+              desc: pkg/ must not depend on internal/
     staticcheck:
       # Start from staticcheck's default set, then drop the opinionated
       # "quickfix" style refactors (tagged switch, De Morgan's law).
