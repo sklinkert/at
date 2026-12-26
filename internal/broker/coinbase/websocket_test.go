@@ -4,11 +4,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AMekss/assert"
 	"github.com/preichenberger/go-coinbasepro/v2"
 	"github.com/shopspring/decimal"
 	"github.com/sklinkert/at/internal/broker"
 	"github.com/sklinkert/at/internal/paperwallet"
+	"github.com/sklinkert/at/pkg/assert"
 	"github.com/sklinkert/at/pkg/tick"
 )
 

@@ -2,10 +2,10 @@ package plotly
 
 import (
 	"bytes"
-	"github.com/AMekss/assert"
 	"github.com/shopspring/decimal"
 	"github.com/sklinkert/at/internal/broker"
 	"github.com/sklinkert/at/internal/chart"
+	"github.com/sklinkert/at/pkg/assert"
 	"github.com/sklinkert/at/pkg/ohlc"
 	"testing"
 	"time"

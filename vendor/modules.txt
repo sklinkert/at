@@ -1,6 +1,5 @@
 # github.com/AMekss/assert v0.0.0-20211108074654-c2d723ec709d
 ## explicit; go 1.17
-github.com/AMekss/assert
 # github.com/falzm/golang-ring v0.0.0-20171129155418-0d0f97841b7d
 ## explicit
 github.com/falzm/golang-ring

@@ -4,9 +4,9 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/AMekss/assert"
 	"github.com/shopspring/decimal"
 	"github.com/sklinkert/at/internal/broker"
+	"github.com/sklinkert/at/pkg/assert"
 )
 
 func marketOrder(direction broker.BuyDirection, size float64) broker.Order {

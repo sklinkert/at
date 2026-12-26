@@ -3,8 +3,8 @@ package rsi
 import (
 	"errors"
 	"fmt"
-	"github.com/AMekss/assert"
 	"github.com/shopspring/decimal"
+	"github.com/sklinkert/at/pkg/assert"
 	"github.com/sklinkert/at/pkg/indicator"
 	"github.com/sklinkert/at/pkg/ohlc"
 	"math/rand"

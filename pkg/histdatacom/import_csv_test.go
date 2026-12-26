@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AMekss/assert"
+	"github.com/sklinkert/at/pkg/assert"
 	"github.com/sklinkert/at/pkg/tick"
 )
 
