@@ -1,6 +1,8 @@
 *.pprof
 *.log
 *.db
+# Trades of the Interactive Brokers bot
+at-ib-*.json
 .DS_Store
 .idea/
 *.csv
@@ -16,6 +18,7 @@
 /at-ig
 /at-coinbase
 /at-alpaca
+/at-ib
 /import-histdata
 
 # Binaries for programs and plugins
