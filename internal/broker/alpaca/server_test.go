@@ -29,6 +29,7 @@ type server struct {
 	account      alpaca.Account
 	failRequests string // method and path prefix, e.g. "POST /v2/orders"
 	keepCanceled bool   // canceling has no effect
+	fillClosing  bool   // closing orders are filled shortly after they were placed
 	requests     []string
 }
 
@@ -38,7 +39,7 @@ func newBroker(t *testing.T) (*Broker, *server) {
 	url := s.start()
 	b, err := New(t.Context(), "AAPL", Config{APIKey: "key", APISecret: "secret", BaseURL: url})
 	assert.NoError(t.Fatalf, err)
-	b.pollInterval, b.cancelTimeout = time.Millisecond, 50*time.Millisecond
+	b.pollInterval, b.cancelTimeout, b.closeTimeout = time.Millisecond, 50*time.Millisecond, 200*time.Millisecond
 	return b, s
 }
 
@@ -120,6 +121,9 @@ func (s *server) placeOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	s.orders = append(s.orders, order)
 	s.reply(w, order)
+	if s.fillClosing && strings.HasPrefix(order.ClientOrderID, closePrefix) {
+		time.AfterFunc(10*time.Millisecond, func() { s.fill(order.ID, order.Qty.InexactFloat64(), 100, true) })
+	}
 }
 
 func (s *server) find(id string) *alpaca.Order {

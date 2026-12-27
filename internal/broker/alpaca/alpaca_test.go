@@ -194,6 +194,19 @@ func TestSell(t *testing.T) {
 	}
 }
 
+func TestSell_AllowsTheOppositeDirectionRightAfter(t *testing.T) {
+	for direction, opposite := range map[broker.BuyDirection]broker.BuyDirection{long: short, short: long} {
+		b, s := newBroker(t)
+		s.fillClosing = true
+		first, second := open(t, b, s, marketOrder(direction, 1, 0, 0)), open(t, b, s, marketOrder(direction, 2, 0, 0))
+		assert.NoError(t.Fatalf, b.Sell(first))
+		assert.EqualInt(t, 1, openCount(t, b))
+		assert.NoError(t.Fatalf, b.Sell(second))
+		_, err := b.Buy(marketOrder(opposite, 1, 0, 0))
+		assert.NoError(t, err)
+	}
+}
+
 func TestSell_FractionalSharesNeedADayOrder(t *testing.T) {
 	b, s := newBroker(t)
 	assert.NoError(t.Fatalf, b.Sell(open(t, b, s, marketOrder(long, 0.5, 0, 0))))
