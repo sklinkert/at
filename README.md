@@ -69,7 +69,7 @@ Equity curve of a longer backtest (S&P 500, `rsiadx`, 2020 to 2021):
 
 ## Write your own strategy
 
-A strategy implements the [`Strategy`](internal/strategy/strategy.go) interface. The important part is `OnCandle`. It is called after every closed candle and returns what to open and what to close:
+A strategy implements the [`Strategy`](pkg/strategy/strategy.go) interface. The important part is `OnCandle`. It is called after every closed candle and returns what to open and what to close:
 
 ```go
 func (s *Dip) OnCandle(closedCandles []*ohlc.OHLC) (toOpen, toClose []broker.Order, toClosePositions []broker.Position) {
@@ -93,9 +93,11 @@ func (s *Dip) OnCandle(closedCandles []*ohlc.OHLC) (toOpen, toClose []broker.Ord
 
 To run it:
 
-1. Clone or fork this repository and create `internal/strategy/<name>`. The interfaces are in `internal/`, so a strategy cannot live in another module. [`internal/strategy/rsi`](internal/strategy/rsi) is a complete example to copy.
-2. Add it to the `switch` in [`cmd/backtesting/main.go`](cmd/backtesting/main.go).
-3. Run the backtest with `STRATEGY="<name>"`.
+1. Create your own project and add `at` with `go get github.com/sklinkert/at@latest`. No fork needed.
+2. Copy [`examples/custom-strategy`](examples/custom-strategy). It has this strategy and a backtest of it with the sample prices: `go run .`
+3. To trade live, replace the backtest with a broker, as in [`cmd/at-alpaca/main.go`](cmd/at-alpaca/main.go).
+
+There is no stable version yet, so names can still change.
 
 Good to know:
 
@@ -186,19 +188,20 @@ YEAR_FROM=2026 YEAR_TO=2026 \
 - A bot forgets its current candles when it restarts, the replay does not. Compare sessions without a restart.
 - Busy markets need a lot of space, BTC-USD about 60 MB per day.
 
-To add another broker, implement the [`Broker`](internal/broker/broker.go) interface.
+To add another broker, implement the [`Broker`](pkg/broker/broker.go) interface.
 
 ## Project layout
 
 | Path | What it does |
 |---|---|
 | [`cmd/`](cmd) | Programs: backtest, price import, IG, Alpaca and Coinbase bots |
-| [`internal/trader`](internal/trader) | Builds candles, calls the strategy, executes orders |
-| [`internal/strategy`](internal/strategy) | `Strategy` interface and examples |
-| [`internal/broker`](internal/broker) | `Broker` interface, IG, Alpaca, Coinbase, and backtest |
-| [`internal/paperwallet`](internal/paperwallet) | Simulated fills, fees, and slippage |
-| [`internal/storage`](internal/storage) | Saves candles, ticks, and results (SQLite, PostgreSQL) |
-| [`internal/chart`](internal/chart) | Price chart and equity curve |
+| [`pkg/trader`](pkg/trader) | Builds candles, calls the strategy, executes orders |
+| [`pkg/strategy`](pkg/strategy) | `Strategy` interface and examples |
+| [`pkg/broker`](pkg/broker) | `Broker` interface, IG, Alpaca, Coinbase, and backtest |
+| [`examples/custom-strategy`](examples/custom-strategy) | Your own strategy in your own project |
+| [`pkg/paperwallet`](pkg/paperwallet) | Simulated fills, fees, and slippage |
+| [`pkg/storage`](pkg/storage) | Saves candles, ticks, and results (SQLite, PostgreSQL) |
+| [`pkg/chart`](pkg/chart) | Price chart and equity curve |
 | [`pkg/indicator`](pkg/indicator) | `Indicator` interface and indicators |
 | [`pkg/eo`](pkg/eo) | Environment overlays: adapt a strategy to market volatility |
 

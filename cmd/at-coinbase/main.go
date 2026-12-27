@@ -6,12 +6,12 @@ import (
 	"os"
 	"time"
 
-	"github.com/sklinkert/at/internal/broker/coinbase"
 	"github.com/sklinkert/at/internal/env"
-	"github.com/sklinkert/at/internal/paperwallet"
-	"github.com/sklinkert/at/internal/storage"
-	"github.com/sklinkert/at/internal/strategy/rsiadx"
-	"github.com/sklinkert/at/internal/trader"
+	"github.com/sklinkert/at/pkg/broker/coinbase"
+	"github.com/sklinkert/at/pkg/paperwallet"
+	"github.com/sklinkert/at/pkg/storage"
+	"github.com/sklinkert/at/pkg/strategy/rsiadx"
+	"github.com/sklinkert/at/pkg/trader"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )

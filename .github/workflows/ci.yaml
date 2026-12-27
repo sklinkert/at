@@ -27,7 +27,7 @@ jobs:
 
       - name: Verify gofmt
         run: |
-          unformatted=$(gofmt -l cmd internal pkg)
+          unformatted=$(gofmt -l cmd examples internal pkg)
           if [ -n "$unformatted" ]; then
             echo "These files are not gofmt-formatted:"
             echo "$unformatted"
@@ -44,6 +44,9 @@ jobs:
         run: make cover
         env:
           TEST_POSTGRES_DSN: host=localhost port=5432 user=postgres password=test dbname=postgres sslmode=disable
+
+      - name: Test the example project
+        run: make example
 
   mutation:
     runs-on: ubuntu-latest

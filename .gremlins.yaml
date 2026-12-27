@@ -1,9 +1,10 @@
 # Mutation testing: https://gremlins.dev
 unleash:
-  # Entry points and live broker connections are excluded, as in COVERAGE_PACKAGES (Makefile).
+  # Entry points, the example project and live broker connections are excluded, as in COVERAGE_PACKAGES (Makefile).
   exclude-files:
     - ^cmd/
-    - ^internal/broker/coinbase/
+    - ^examples/
+    - ^pkg/broker/coinbase/
   timeout-max: 30s
   threshold:
     # Percent of mutants in tested code that the tests must catch.
