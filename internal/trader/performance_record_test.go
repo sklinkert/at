@@ -59,13 +59,38 @@ func TestGetPerformanceRecord(t *testing.T) {
 	assert.EqualFloat64(t, -100000, record.MaxLossInPips)
 	assert.EqualFloat64(t, -10, record.MaxLossInPercent)
 
-	assert.EqualStrings(t, "10h0m0s", record.TotalTimeInMarket.String())
+	assert.EqualStrings(t, "8h0m0s", record.TotalTimeInMarket.String())
 	assert.EqualStrings(t, "1h15m0s", record.AVGTimeInMarket.String())
 	assert.EqualFloat64(t, 4500, record.AVGTradeDurationInSeconds)
-	assert.EqualFloat64(t, 100, record.TotalExposureInPercent)
+	assert.EqualFloat64Tol(t, 72.727, record.TotalExposureInPercent, 0.0001) // 8 of 11 hours
 	assert.EqualStrings(t, noon.String(), record.FirstTrade.String())
 	assert.EqualStrings(t, noon.Add(10*time.Hour).String(), record.LastTrade.String())
 	assert.EqualStrings(t, "rev_rev_strategy_fake", record.BacktestingID)
+}
+
+func TestGetPerformanceRecord_TimeInMarket(t *testing.T) {
+	held := func(from, to time.Duration) broker.Position {
+		return closedPosition(broker.BuyDirectionLong, 100, 101, from*time.Hour, (to-from)*time.Hour)
+	}
+	for name, test := range map[string]struct {
+		positions   []broker.Position
+		wantTime    time.Duration
+		wantPercent float64
+	}{
+		"one position":       {[]broker.Position{held(0, 2)}, 2 * time.Hour, 100},
+		"with a break":       {[]broker.Position{held(0, 1), held(3, 4)}, 2 * time.Hour, 50},
+		"at the same time":   {[]broker.Position{held(0, 2), held(0, 2)}, 2 * time.Hour, 100},
+		"overlapping":        {[]broker.Position{held(0, 3), held(2, 4)}, 4 * time.Hour, 100},
+		"one inside another": {[]broker.Position{held(1, 2), held(0, 4)}, 4 * time.Hour, 100},
+		"last bought first":  {[]broker.Position{held(4, 5), held(0, 1)}, 2 * time.Hour, 40},
+		"no duration":        {[]broker.Position{held(0, 0)}, 0, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			record := recordOf(t, test.positions...)
+			assert.EqualStrings(t, test.wantTime.String(), record.TotalTimeInMarket.String())
+			assert.EqualFloat64(t, test.wantPercent, record.TotalExposureInPercent)
+		})
+	}
 }
 
 func TestGetPerformanceRecord_OnlyLosses(t *testing.T) {

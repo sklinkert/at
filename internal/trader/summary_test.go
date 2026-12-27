@@ -32,7 +32,7 @@ func TestTrader_Summary(t *testing.T) {
 	for _, want := range []string{
 		"Candle duration: 1m0s",
 		"Total positions: 3 (2 long, 1 short)",
-		"Total time in market: 4h0m0s",
+		"Total time in market: 4h0m0s (80.00%)",
 		"AVG time in market: 1h20m0s",
 		"Profit positions: 2 (66.67%)",
 		"Loss positions: 1\\\"", "Loss positions long: 0", "Loss positions short: 1",

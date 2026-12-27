@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/shopspring/decimal"
@@ -55,20 +56,40 @@ type PerformanceRecord struct {
 
 const pipsFactor = 10000.0
 
-func (tr *Trader) totalTimeInMarket(closedPositions []broker.Position) (timeInMarket time.Duration) {
-	for _, position := range closedPositions {
-		timeInMarket += position.Duration()
+// timeInMarket returns how long at least one position was open, and its share of
+// the time between the first purchase and the last sale.
+func timeInMarket(closedPositions []broker.Position) (inMarket time.Duration, percent float64) {
+	positions := slices.SortedFunc(slices.Values(closedPositions), func(a, b broker.Position) int {
+		return a.BuyTime.Compare(b.BuyTime)
+	})
+	if len(positions) == 0 {
+		return 0, 0
 	}
-	return
+	start := positions[0].BuyTime
+	end := start
+	for _, position := range positions {
+		if !position.SellTime.After(end) {
+			continue
+		}
+		if position.BuyTime.After(end) {
+			inMarket += position.Duration()
+		} else {
+			inMarket += position.SellTime.Sub(end)
+		}
+		end = position.SellTime
+	}
+	if inMarket == 0 {
+		return 0, 0
+	}
+	return inMarket, float64(inMarket) * 100 / float64(end.Sub(start))
 }
 
-func (tr *Trader) avgTimeInMarket(closedPositions []broker.Position) (avgTimeInMarket time.Duration) {
-	totalTime := tr.totalTimeInMarket(closedPositions)
-	positions := int64(len(closedPositions))
-	if positions > 0 {
-		avgTimeInMarket = totalTime / time.Duration(positions)
+func avgHoldingTime(closedPositions []broker.Position) time.Duration {
+	var total time.Duration
+	for _, position := range closedPositions {
+		total += position.Duration()
 	}
-	return
+	return total / time.Duration(len(closedPositions))
 }
 
 func (tr *Trader) candleDuration() (duration time.Duration) {
@@ -225,12 +246,11 @@ func (tr *Trader) GetPerformanceRecord(chartHTML string) (*PerformanceRecord, er
 		Duration:                   time.Since(tr.StartTime).String(),
 		MaxConsecutiveTradesLoss:   tr.getMaxConsecutiveLossTrades(closedPositions),
 		ClosedPositions:            closedPositions,
-		TotalTimeInMarket:          tr.totalTimeInMarket(closedPositions),
-		AVGTimeInMarket:            tr.avgTimeInMarket(closedPositions),
-		AVGTradeDurationInSeconds:  tr.totalTimeInMarket(closedPositions).Seconds() / float64(len(closedPositions)),
+		AVGTimeInMarket:            avgHoldingTime(closedPositions),
+		AVGTradeDurationInSeconds:  avgHoldingTime(closedPositions).Seconds(),
 	}
 	perf.TradesWinRationInPercent = float64(perf.TradesWin) * 100 / float64(perf.Trades)
-	perf.TotalExposureInPercent = tr.totalExposureInPercent(perf.TotalTimeInMarket, perf.FirstTrade, perf.LastTrade)
+	perf.TotalTimeInMarket, perf.TotalExposureInPercent = timeInMarket(closedPositions)
 
 	if (perf.TradesWin + perf.TradesLoss) != perf.Trades {
 		return nil, fmt.Errorf("TradesWin(%d) + TradesLoss(%d) != Trades(%d)", perf.TradesWin, perf.TradesLoss, perf.Trades)
@@ -240,11 +260,6 @@ func (tr *Trader) GetPerformanceRecord(chartHTML string) (*PerformanceRecord, er
 	}
 
 	return perf, nil
-}
-
-func (tr *Trader) totalExposureInPercent(totalTimeInMarket time.Duration, firstPrice, lastPrice time.Time) float64 {
-	var totalTime = lastPrice.Sub(firstPrice)
-	return float64(totalTimeInMarket) * 100 / float64(totalTime)
 }
 
 func (tr *Trader) Summary() {
