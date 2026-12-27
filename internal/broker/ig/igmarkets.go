@@ -87,9 +87,9 @@ func requestContext() (context.Context, context.CancelFunc) {
 func toDirection(direction broker.BuyDirection) string {
 	switch direction {
 	case broker.BuyDirectionLong:
-		return "BUY"
+		return igmarkets.DirectionBuy
 	case broker.BuyDirectionShort:
-		return "SELL"
+		return igmarkets.DirectionSell
 	default:
 		return ""
 	}
@@ -119,34 +119,18 @@ func (b *Broker) BuyMarket(order broker.Order) (string, broker.Position, error) 
 		"Direction", igDirection,
 	)
 
-	targetStr := ""
-	if order.HasTargetPrice() {
-		targetStr = order.TargetPrice.String()
-	}
-	stopLossStr := ""
-	if order.HasStopLossPrice() {
-		stopLossStr = order.StopLossPrice.String()
-	}
-
 	igOrder := igmarkets.OTCOrderRequest{
 		Epic:         order.Instrument,
-		OrderType:    "MARKET",
+		OrderType:    igmarkets.OrderTypeMarket,
 		CurrencyCode: order.CurrencyCode,
 		Direction:    igDirection,
 		Size:         order.Size,
-		Expiry:       "-",
-		LimitLevel:   targetStr,
-		StopLevel:    stopLossStr,
+		Expiry:       igmarkets.ExpiryNone,
+		LimitLevel:   order.TargetPrice.InexactFloat64(),
+		StopLevel:    order.StopLossPrice.InexactFloat64(),
 		//GuaranteedStop: true,
 		ForceOpen: true,
 	}
-
-	//if !order.TrailingStopDistanceInPips.IsZero() {
-	//	igOrder.StopDistance = order.TrailingStopDistanceInPips.String()
-	//	igOrder.TrailingStopIncrement = order.TrailingStopIncrementSizeInPips.String()
-	//	igOrder.StopLevel = ""
-	//	igOrder.TrailingStop = true
-	//}
 
 	clog.Debug(fmt.Sprintf("New order: %v", order))
 
@@ -242,10 +226,10 @@ func (b *Broker) Sell(position broker.Position) error {
 	dealID, _ := fromInternalReference(position)
 	closeReq := igmarkets.OTCPositionCloseRequest{
 		DealID:    dealID,
-		OrderType: "MARKET",
+		OrderType: igmarkets.OrderTypeMarket,
 		Direction: toDirection(closeDirection),
 		Size:      position.Size,
-		Expiry:    "-",
+		Expiry:    igmarkets.ExpiryNone,
 	}
 
 	ctx, cancel := requestContext()
@@ -329,9 +313,9 @@ func (b *Broker) GetOpenPositions() ([]broker.Position, error) {
 
 		var direction broker.BuyDirection
 		switch position.Direction {
-		case "BUY":
+		case igmarkets.DirectionBuy:
 			direction = broker.BuyDirectionLong
-		case "SELL":
+		case igmarkets.DirectionSell:
 			direction = broker.BuyDirectionShort
 		default:
 			return positions, fmt.Errorf("unexpected buy direction: %+v", position)
@@ -430,37 +414,40 @@ func toClosedPosition(transaction igmarkets.Transaction) (broker.Position, error
 
 func (b *Broker) ListenToPriceFeed(onTick func(tick.Tick)) {
 	for {
+		if areMarketsOpen(time.Now()) {
+			err := b.receivePrices(context.Background(), onTick)
+			slog.Error("IG price stream stopped, starting it again", "error", err)
+		}
 		time.Sleep(time.Second * 5)
-
-		if !areMarketsOpen(time.Now()) {
-			continue
-		}
-
-		var lightStreamReceiver = make(chan igmarkets.LightStreamerTick)
-		b.Lock()
-		err := b.igHandle.OpenLightStreamerSubscription(context.Background(), []string{b.instrument}, lightStreamReceiver)
-		b.Unlock()
-		if err != nil {
-			slog.Error("OpenLightStreamerSubscription() failed", "error", err)
-			continue
-		}
-
-		//var timeOfLastPriceUpdate time.Time
-		for market := range lightStreamReceiver {
-			if market.Epic != b.instrument {
-				continue
-			}
-			currentTick, err := toTick(market, time.Now())
-			if err != nil {
-				slog.Error("Ignoring price", "error", err, "Epic", market.Epic)
-				continue
-			}
-			onTick(currentTick)
-		}
 	}
 }
 
-func toTick(market igmarkets.LightStreamerTick, now time.Time) (tick.Tick, error) {
+// receivePrices blocks until ctx is done or the stream cannot be started. Lost
+// connections are restored by the library.
+func (b *Broker) receivePrices(ctx context.Context, onTick func(tick.Tick)) error {
+	connection, err := b.igHandle.NewLightStreamerConnection(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = connection.Close() }()
+
+	const bufferSize = 100
+	prices, err := connection.SubscribePrices(ctx, bufferSize, b.instrument)
+	if err != nil {
+		return fmt.Errorf("cannot subscribe to prices of %s: %w", b.instrument, err)
+	}
+	for price := range prices {
+		currentTick, err := toTick(price, time.Now())
+		if err != nil {
+			slog.Error("Ignoring price", "error", err, "Epic", price.Epic)
+			continue
+		}
+		onTick(currentTick)
+	}
+	return errors.New("price stream was closed")
+}
+
+func toTick(market igmarkets.PriceTick, now time.Time) (tick.Tick, error) {
 	const maxTimeDelta = time.Minute * 5
 
 	if now.Sub(market.Time).Abs() > maxTimeDelta {

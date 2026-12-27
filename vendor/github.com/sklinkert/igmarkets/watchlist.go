@@ -102,9 +102,12 @@ func (ig *IGMarkets) GetAllWatchlists(ctx context.Context) (*[]Watchlist, error)
 	}
 
 	igResponseInterface, err := ig.doRequest(ctx, req, 1, WatchlistsResponse{})
+	if err != nil {
+		return nil, err
+	}
 	igResponse, _ := igResponseInterface.(*WatchlistsResponse)
 
-	return &igResponse.Watchlists, err
+	return &igResponse.Watchlists, nil
 }
 
 // DeleteWatchlist - Delete whole watchlist

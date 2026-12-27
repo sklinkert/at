@@ -8,6 +8,39 @@ import (
 	"net/http"
 )
 
+const (
+	DirectionBuy  = "BUY"
+	DirectionSell = "SELL"
+)
+
+// Order types for positions
+const (
+	OrderTypeLimit  = "LIMIT"
+	OrderTypeMarket = "MARKET"
+	OrderTypeQuote  = "QUOTE" // only available by agreement with IG
+)
+
+// Order types for working orders
+const (
+	WorkingOrderTypeLimit = "LIMIT"
+	WorkingOrderTypeStop  = "STOP"
+)
+
+const (
+	// Positions
+	TimeInForceExecuteAndEliminate = "EXECUTE_AND_ELIMINATE"
+	TimeInForceFillOrKill          = "FILL_OR_KILL"
+
+	// Working orders
+	TimeInForceGoodTillCancelled = "GOOD_TILL_CANCELLED"
+	TimeInForceGoodTillDate      = "GOOD_TILL_DATE"
+)
+
+const (
+	ExpiryNone           = "-"   // instruments without an expiry, e.g. cash CFDs
+	ExpiryDailyFundedBet = "DFB" // spread bets
+)
+
 // OTCPositionCloseRequest - request struct for closing positions
 type OTCPositionCloseRequest struct {
 	DealID      string  `json:"dealId,omitempty"`
@@ -32,24 +65,38 @@ type DealReference struct {
 	DealReference string `json:"dealReference"`
 }
 
+// OTCOrderDeleteRequest - request struct for deleting orders
+type OTCOrderDeleteRequest struct {
+	DealId      string  `json:"dealId,omitempty"`
+	Direction   string  `json:"direction"` // "BUY" or "SELL"
+	Epic        string  `json:"epic,omitempty"`
+	Expiry      string  `json:"expiry,omitempty"`
+	Level       float64 `json:"level,omitempty"`
+	OrderType   string  `json:"orderType"` // LIMIT/MARKET/QUOTE
+	QuoteID     string  `json:"quoteId,omitempty"`
+	Size        float64 `json:"size"`                  // Deal size
+	TimeInForce string  `json:"timeInForce,omitempty"` // "EXECUTE_AND_ELIMINATE" or "FILL_OR_KILL"
+
+}
+
 // OTCOrderRequest - request struct for placing orders
 type OTCOrderRequest struct {
 	Epic                  string  `json:"epic"`
-	Level                 string  `json:"level,omitempty"`
+	Level                 float64 `json:"level,omitempty"`
 	ForceOpen             bool    `json:"forceOpen"`
-	OrderType             string  `json:"orderType"`
+	OrderType             string  `json:"orderType"` // LIMIT/MARKET/QUOTE
 	CurrencyCode          string  `json:"currencyCode"`
 	Direction             string  `json:"direction"` // "BUY" or "SELL"
 	Expiry                string  `json:"expiry"`
 	Size                  float64 `json:"size"` // Deal size
-	StopDistance          string  `json:"stopDistance,omitempty"`
-	StopLevel             string  `json:"stopLevel,omitempty"`
-	LimitDistance         string  `json:"limitDistance,omitempty"`
-	LimitLevel            string  `json:"limitLevel,omitempty"`
+	StopDistance          float64 `json:"stopDistance,omitempty"`
+	StopLevel             float64 `json:"stopLevel,omitempty"`
+	LimitDistance         float64 `json:"limitDistance,omitempty"`
+	LimitLevel            float64 `json:"limitLevel,omitempty"`
 	QuoteID               string  `json:"quoteId,omitempty"`
 	TimeInForce           string  `json:"timeInForce,omitempty"` // "EXECUTE_AND_ELIMINATE" or "FILL_OR_KILL"
 	TrailingStop          bool    `json:"trailingStop"`
-	TrailingStopIncrement string  `json:"trailingStopIncrement,omitempty"`
+	TrailingStopIncrement float64 `json:"trailingStopIncrement,omitempty"`
 	GuaranteedStop        bool    `json:"guaranteedStop"`
 	DealReference         string  `json:"dealReference,omitempty"`
 }
@@ -100,6 +147,7 @@ type OTCDealConfirmation struct {
 	TrailingStopIncrement float64        `json:"trailingIncrement"`
 	GuaranteedStop        bool           `json:"guaranteedStop"`
 	DealReference         string         `json:"dealReference,omitempty"`
+	DealId                string         `json:"dealId,omitempty"`
 }
 
 // OTCUpdateOrderRequest - request struct for updating orders
@@ -142,16 +190,22 @@ type OTCWorkingOrder struct {
 }
 
 // DeletePositionsOTC - Closes one or more OTC positions
-func (ig *IGMarkets) DeletePositionsOTC(ctx context.Context) error {
-	bodyReq := new(bytes.Buffer)
-
-	req, err := http.NewRequest("DELETE", ig.APIURL+"/gateway/deal/positions/otc", bodyReq)
+func (ig *IGMarkets) DeletePositionsOTC(ctx context.Context, deleteReq OTCOrderDeleteRequest) (*DealReference, error) {
+	bodyReq, err := json.Marshal(&deleteReq)
 	if err != nil {
-		return fmt.Errorf("igmarkets: unable to create HTTP request: %v", err)
+		return nil, fmt.Errorf("igmarkets: cannot marshal: %v", err)
 	}
+	req, err := http.NewRequest("POST", ig.APIURL+"/gateway/deal/positions/otc", bytes.NewReader(bodyReq))
+	if err != nil {
+		return nil, fmt.Errorf("igmarkets: unable to create HTTP request: %v", err)
+	}
+	req.Header.Set("_method", "DELETE") // FFS IG...
 
-	_, err = ig.doRequest(ctx, req, 1, nil)
-	return err
+	dealRef, err := ig.doRequest(ctx, req, 1, DealReference{})
+	if err != nil {
+		return nil, err
+	}
+	return dealRef.(*DealReference), err
 }
 
 // PlaceOTCWorkingOrder - Place an OTC workingorder
