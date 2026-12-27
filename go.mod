@@ -4,6 +4,7 @@ go 1.26.0
 
 require (
 	github.com/alpacahq/alpaca-trade-api-go/v3 v3.11.0
+	github.com/coder/websocket v1.8.12
 	github.com/falzm/golang-ring v0.0.0-20171129155418-0d0f97841b7d
 	github.com/go-test/deep v1.1.0
 	github.com/google/uuid v1.6.0
@@ -14,6 +15,7 @@ require (
 	github.com/shopspring/decimal v1.4.0
 	github.com/sklinkert/circularbuffer v0.0.0-20210106170632-b66327ee381c
 	github.com/sklinkert/igmarkets v0.0.0-20211012140330-96568d0347d0
+	github.com/vmihailenco/msgpack/v5 v5.3.0
 	gorm.io/driver/postgres v1.6.0
 	gorm.io/driver/sqlite v1.6.0
 	gorm.io/gorm v1.31.2
@@ -32,6 +34,7 @@ require (
 	github.com/josharian/intern v1.0.0 // indirect
 	github.com/mailru/easyjson v0.7.7 // indirect
 	github.com/mattn/go-sqlite3 v1.14.48 // indirect
+	github.com/vmihailenco/tagparser/v2 v2.0.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 )
