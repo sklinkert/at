@@ -136,7 +136,10 @@ All settings and their defaults are in [`.env.example`](.env.example).
 |---|:---:|:---:|
 | [IG](https://www.ig.com/) | ✅ demo account | ✅ |
 | [Alpaca](https://alpaca.markets/) (US stocks) | ✅ paper account | ✅ |
+| [Interactive Brokers](https://www.interactivebrokers.com/) (stocks, forex) | 🧪 paper account | 🧪 |
 | [Coinbase](https://www.coinbase.com/) | ✅ paper wallet | ❌ |
+
+🧪 = new, only tested against a simulated broker so far.
 
 **Coinbase** uses live prices and simulated money. It needs no account:
 
@@ -168,6 +171,25 @@ INSTRUMENT="AAPL" STRATEGY="rsi" CANDLE_DURATION="5m" \
 - Fractional shares work only for long orders without target and stop loss. Crypto is not supported.
 - Prices come from the IEX exchange, which is free. With a paid data plan, set `ALPACA_FEED="sip"` for all US exchanges.
 
+**Interactive Brokers** needs a running [IB Gateway](https://www.interactivebrokers.com/en/trading/ibgateway-stable.php) or Trader Workstation with the API enabled and "Read-Only API" switched off:
+
+```sh
+INSTRUMENT="AAPL" STRATEGY="rsi" CANDLE_DURATION="5m" IB_DELAYED_PRICES=true \
+  go run ./cmd/at-ib
+```
+
+| | Paper account | Real money |
+|---|---|---|
+| IB Gateway | `IB_PORT=4002` (default) | `IB_PORT=4001 IB_REAL_MONEY=true` |
+| Trader Workstation | `IB_PORT=7497` | `IB_PORT=7496 IB_REAL_MONEY=true` |
+
+- `INSTRUMENT` is a stock (`AAPL`) or a currency pair (`EUR.USD`). For stocks outside the US, set `IB_CURRENCY` and `IB_PRIMARY_EXCHANGE`.
+- Live prices need a market data subscription. `IB_DELAYED_PRICES=true` works without one, but is only good for tests.
+- Target and stop loss are stored at Interactive Brokers, so they also work while the program is not running.
+- Trades are kept in `at-ib-<account>-<instrument>.json`, because the IB Gateway only reports the executions of the current day. Keep this file. If a trade cannot be explained after a restart, the program stops instead of guessing.
+- Every running bot needs its own `IB_CLIENT_ID`, and has to keep it.
+- Only whole shares, no futures and no options. Only positions opened by this program are managed.
+
 ### Record and replay live prices
 
 Would a backtest have made the same trades as your live bot? Set `RECORD_PRICES=true` for any of the bots. It stores every price in the bot's database:
@@ -194,10 +216,10 @@ To add another broker, implement the [`Broker`](pkg/broker/broker.go) interface.
 
 | Path | What it does |
 |---|---|
-| [`cmd/`](cmd) | Programs: backtest, price import, IG, Alpaca and Coinbase bots |
+| [`cmd/`](cmd) | Programs: backtest, price import, IG, Alpaca, Interactive Brokers and Coinbase bots |
 | [`pkg/trader`](pkg/trader) | Builds candles, calls the strategy, executes orders |
 | [`pkg/strategy`](pkg/strategy) | `Strategy` interface and examples |
-| [`pkg/broker`](pkg/broker) | `Broker` interface, IG, Alpaca, Coinbase, and backtest |
+| [`pkg/broker`](pkg/broker) | `Broker` interface, IG, Alpaca, Interactive Brokers, Coinbase, and backtest |
 | [`examples/custom-strategy`](examples/custom-strategy) | Your own strategy in your own project |
 | [`pkg/paperwallet`](pkg/paperwallet) | Simulated fills, fees, and slippage |
 | [`pkg/storage`](pkg/storage) | Saves candles, ticks, and results (SQLite, PostgreSQL) |

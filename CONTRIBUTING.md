@@ -38,7 +38,7 @@ The minimums for coverage (`COVERAGE_MIN` in the `Makefile`) and mutation testin
 
 ## Project layout
 
-- `cmd/` — entry points (backtesting, histdata import, IG and Coinbase runners)
+- `cmd/` — entry points (backtesting, histdata import, live trading bots)
 - `pkg/broker` — the `Broker` interface and implementations; `pkg/paperwallet` simulates fills
 - `pkg/strategy` — the `Strategy` interface and example strategies
 - `pkg/trader` — the orchestrator connecting brokers and strategies
