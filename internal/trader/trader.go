@@ -8,7 +8,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shopspring/decimal"
 	"github.com/sklinkert/at/internal/broker"
 	"github.com/sklinkert/at/internal/strategy"
 	"github.com/sklinkert/at/pkg/ohlc"
@@ -16,31 +15,30 @@ import (
 )
 
 type Trader struct {
-	ctx                         context.Context
-	StartTime                   time.Time
-	Instrument                  string
-	running                     bool
-	clog                        *slog.Logger
-	broker                      broker.Broker
-	strategy                    strategy.Strategy
-	tickRepository              TickRepository
-	candleRepository            CandleRepository
-	performanceRepository       PerformanceRepository
-	today                       *ohlc.OHLC
-	maxConcurrentPositions      int
-	MaxAggregatedDrawdownInPips decimal.Decimal
-	reversedPerformanceInPips   map[ohlc.OHLC]float64
-	positionBuyTime             map[string]time.Time
-	openCandles                 []*ohlc.OHLC // strategy's candle + today's candle
-	closedCandles               []*ohlc.OHLC
-	lastReceivedTick            *tick.Tick
-	gitRev                      string
-	candleSubscribers           []CandleSubscriber
-	positionSubscribers         []PositionSubscriber
-	orderSubscribers            []OrderSubscriber
-	closedPositionReferences    map[string]bool
-	currencyCode                string
-	timezone                    *time.Location
+	ctx                       context.Context
+	StartTime                 time.Time
+	Instrument                string
+	running                   bool
+	clog                      *slog.Logger
+	broker                    broker.Broker
+	strategy                  strategy.Strategy
+	tickRepository            TickRepository
+	candleRepository          CandleRepository
+	performanceRepository     PerformanceRepository
+	today                     *ohlc.OHLC
+	maxConcurrentPositions    int
+	reversedPerformanceInPips map[ohlc.OHLC]float64
+	positionBuyTime           map[string]time.Time
+	openCandles               []*ohlc.OHLC // strategy's candle + today's candle
+	closedCandles             []*ohlc.OHLC
+	lastReceivedTick          *tick.Tick
+	gitRev                    string
+	candleSubscribers         []CandleSubscriber
+	positionSubscribers       []PositionSubscriber
+	orderSubscribers          []OrderSubscriber
+	closedPositionReferences  map[string]bool
+	currencyCode              string
+	timezone                  *time.Location
 	sync.Mutex
 }
 

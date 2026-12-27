@@ -32,3 +32,8 @@ func (b *Backtest) GetOpenPosition(positionRef string) (broker.Position, error) 
 
 	return b.paperwallet.GetOpenPosition(positionRef)
 }
+
+// RiskFigures returns how much the account value went up and down
+func (b *Backtest) RiskFigures() broker.RiskFigures {
+	return b.paperwallet.RiskFigures()
+}

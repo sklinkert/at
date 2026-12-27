@@ -81,6 +81,10 @@ func runBacktest(t *testing.T, s strategy.Strategy) []broker.Position {
 	tr := trader.New(context.Background(), "TEST", "", trader.WithBroker(brokerBackend), trader.WithStrategy(s))
 	assert.NoError(t.Fatalf, tr.Start())
 
+	record, err := tr.GetPerformanceRecord("")
+	assert.NoError(t.Fatalf, err)
+	assert.True(t, record.MaxDrawdown > 0 && *record.MaxDrawdownInPercent > 0)
+
 	positions, err := tr.GetClosedPositions()
 	assert.NoError(t.Fatalf, err)
 	return positions
