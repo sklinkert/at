@@ -38,6 +38,7 @@ type Broker struct {
 	instrument    string
 	streamURL     string // for tests
 	cancelTimeout time.Duration
+	closeTimeout  time.Duration
 	pollInterval  time.Duration
 }
 
@@ -63,6 +64,7 @@ func New(ctx context.Context, instrument string, config Config) (*Broker, error)
 		config:        config,
 		instrument:    instrument,
 		cancelTimeout: 10 * time.Second,
+		closeTimeout:  10 * time.Second,
 		pollInterval:  250 * time.Millisecond,
 		client: alpaca.NewClient(alpaca.ClientOpts{
 			APIKey: config.APIKey, APISecret: config.APISecret, BaseURL: config.BaseURL,
@@ -171,7 +173,8 @@ func (b *Broker) CancelOrder(orderID string) error {
 }
 
 // Sell closes the position. Target and stop loss reserve the shares, so they are
-// canceled first.
+// canceled first. It waits for the sale, so that the strategy can open a position
+// in the other direction right after.
 func (b *Broker) Sell(position broker.Position) error {
 	t, err := b.trade(position)
 	if err != nil {
@@ -201,7 +204,24 @@ func (b *Broker) Sell(position broker.Position) error {
 		slog.Error("Position has no target and stop loss anymore, but could not be closed", "error", err, "Reference", position.Reference)
 		return err
 	}
+	b.waitUntilClosed(position, t.openQty(), held)
 	return nil
+}
+
+// waitUntilClosed gives up after a while, e.g. because the market is closed. The
+// closing order stays active.
+func (b *Broker) waitUntilClosed(position broker.Position, qty, heldBefore decimal.Decimal) {
+	for deadline := time.Now().Add(b.closeTimeout); time.Now().Before(deadline); time.Sleep(b.pollInterval) {
+		held, err := b.heldQty(position.Instrument)
+		if err != nil {
+			slog.Warn("Cannot check if the position is closed", "error", err, "Reference", position.Reference)
+			continue
+		}
+		if held.Abs().LessThanOrEqual(heldBefore.Sub(qty)) {
+			return
+		}
+	}
+	slog.Warn("Closing order is not filled yet", "Reference", position.Reference)
 }
 
 func (b *Broker) placeClosingOrder(t *trade) error {
