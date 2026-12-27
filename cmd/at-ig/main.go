@@ -7,8 +7,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/lfritz/env"
 	"github.com/sklinkert/at/internal/broker/ig"
+	"github.com/sklinkert/at/internal/env"
 	"github.com/sklinkert/at/internal/storage"
 	"github.com/sklinkert/at/internal/strategy"
 	heikinashi "github.com/sklinkert/at/internal/strategy/HeikinAshi"
@@ -84,29 +84,29 @@ func main() {
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: lvl})))
 
 	var err error
-	var e = env.New()
-	e.Flag("DEBUG", &conf.debug, "Enable debug logging")
-	e.Flag("PERFORMANCE_DATA", &conf.gatherPerformanceData, "Gather performance data and print as CSV")
-	e.OptionalList("IMPORT_HISTDATA_CSV_FILES", &conf.importHistDataCSVFiles, ",", []string{}, "Import CSV files from histdata.com")
-	e.OptionalString("PRICE_DB_FILE", &conf.priceDBFile, "/data/EURUSD/db", "SQLite DB file for price data (OHLCs)")
-	e.OptionalString("INSTRUMENT", &conf.instrument, "CS.D.EURUSD.MINI.IP", "instrument to trade")
-	e.OptionalString("CURRENCY_CODE", &conf.currencyCode, "EUR", "Currency code")
-	e.OptionalString("BROKER", &conf.broker, "none", "Broker backend")
-	e.OptionalString("STRATEGY", &conf.strategyName, strategy.NameRSI, "strategy to be executed")
-	e.OptionalString("CANDLE_DURATION", &conf.candleDuration, "60m", "Duration for OHLC candle")
-	e.OptionalString("IG_API_URL", &conf.igAPIURL, igmarkets.DemoAPIURL, "IG API URL")
-	e.OptionalString("IG_IDENTIFIER", &conf.igIdentifier, "", "IG Identifier")
-	e.OptionalString("IG_API_KEY", &conf.igAPIKey, "", "IG API key")
-	e.OptionalString("IG_PASSWORD", &conf.igPassword, "", "IG password")
-	e.OptionalString("IG_ACCOUNT", &conf.igAccountID, "", "IG account ID")
-	e.OptionalString("DB_HOST", &conf.dbHost, "guest", "DB host")
-	e.OptionalString("DB_USER", &conf.dbUser, "guest", "DB user")
-	e.OptionalString("DB_PASSWORD", &conf.dbPassword, "guest", "DB password")
-	e.OptionalString("DB_NAME", &conf.dbName, "guest", "DB name")
-	e.OptionalInt("DB_PORT", &conf.dbPort, 25060, "DB port")
-	e.OptionalInt("YEAR_FROM", &conf.yearFrom, 1970, "Backtesting beginning")
-	e.OptionalInt("YEAR_TO", &conf.yearTo, 2022, "Backtesting end")
-	if err := e.Load(); err != nil {
+	var e env.Reader
+	conf.debug = e.Bool("DEBUG")
+	conf.gatherPerformanceData = e.Bool("PERFORMANCE_DATA")
+	conf.importHistDataCSVFiles = e.List("IMPORT_HISTDATA_CSV_FILES")
+	conf.priceDBFile = e.String("PRICE_DB_FILE", "/data/EURUSD/db")
+	conf.instrument = e.String("INSTRUMENT", "CS.D.EURUSD.MINI.IP")
+	conf.currencyCode = e.String("CURRENCY_CODE", "EUR")
+	conf.broker = e.String("BROKER", "none")
+	conf.strategyName = e.String("STRATEGY", strategy.NameRSI)
+	conf.candleDuration = e.String("CANDLE_DURATION", "60m")
+	conf.igAPIURL = e.String("IG_API_URL", igmarkets.DemoAPIURL)
+	conf.igIdentifier = e.String("IG_IDENTIFIER", "")
+	conf.igAPIKey = e.String("IG_API_KEY", "")
+	conf.igPassword = e.String("IG_PASSWORD", "")
+	conf.igAccountID = e.String("IG_ACCOUNT", "")
+	conf.dbHost = e.String("DB_HOST", "guest")
+	conf.dbUser = e.String("DB_USER", "guest")
+	conf.dbPassword = e.String("DB_PASSWORD", "guest")
+	conf.dbName = e.String("DB_NAME", "guest")
+	conf.dbPort = e.Int("DB_PORT", 25060)
+	conf.yearFrom = e.Int("YEAR_FROM", 1970)
+	conf.yearTo = e.Int("YEAR_TO", 2022)
+	if err := e.Err(); err != nil {
 		fatal("env loading failed", err)
 	}
 	if conf.debug {
