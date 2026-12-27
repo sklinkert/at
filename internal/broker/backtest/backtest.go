@@ -3,27 +3,23 @@ package backtest
 import (
 	"github.com/sklinkert/at/internal/broker"
 	"github.com/sklinkert/at/internal/paperwallet"
-	"github.com/sklinkert/igmarkets"
 	"sync"
 	"time"
 )
 
 // Backtest contains all required data for running a backtesting.
 type Backtest struct {
-	instrument      string
-	periodFrom      time.Time
-	periodTo        time.Time
-	quotesSource    QuotesSource
-	brokerIGMarkets *igmarkets.IGMarkets
-	candlePeriod    time.Duration
-	paperwallet     *paperwallet.Paperwallet
+	instrument   string
+	periodFrom   time.Time
+	periodTo     time.Time
+	quotesSource QuotesSource
+	candlePeriod time.Duration
+	paperwallet  *paperwallet.Paperwallet
 
 	// Price data sqlite file
 	priceDBFile           string
 	priceDBCandleDuration time.Duration
 
-	// Read raw data from CSV files
-	tickDataFiles []string
 	sync.RWMutex
 }
 
@@ -36,21 +32,9 @@ func WithPriceDBFile(dbFile string, candleDuration time.Duration) Option {
 	}
 }
 
-func WithTickDataFiles(files []string) Option {
-	return func(backtest *Backtest) {
-		backtest.tickDataFiles = files
-	}
-}
-
 func WithQuotesSource(quotesSource QuotesSource) Option {
 	return func(backtest *Backtest) {
 		backtest.quotesSource = quotesSource
-	}
-}
-
-func WithQuotesSourceIGMarkets(igBroker *igmarkets.IGMarkets) Option {
-	return func(backtest *Backtest) {
-		backtest.brokerIGMarkets = igBroker
 	}
 }
 

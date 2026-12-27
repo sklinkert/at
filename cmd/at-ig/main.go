@@ -35,27 +35,26 @@ func fatal(msg string, err error) {
 var GitRev string
 
 var conf struct {
-	importHistDataCSVFiles []string
-	broker                 string
-	gatherPerformanceData  bool
-	instrument             string
-	debug                  bool
-	dbHost                 string
-	dbUser                 string
-	dbPassword             string
-	dbName                 string
-	dbPort                 int
-	strategyName           string
-	priceDBFile            string
-	yearFrom               int
-	yearTo                 int
-	candleDuration         string
-	igAPIURL               string
-	igIdentifier           string
-	igAPIKey               string
-	igPassword             string
-	igAccountID            string
-	currencyCode           string
+	broker                string
+	gatherPerformanceData bool
+	instrument            string
+	debug                 bool
+	dbHost                string
+	dbUser                string
+	dbPassword            string
+	dbName                string
+	dbPort                int
+	strategyName          string
+	priceDBFile           string
+	yearFrom              int
+	yearTo                int
+	candleDuration        string
+	igAPIURL              string
+	igIdentifier          string
+	igAPIKey              string
+	igPassword            string
+	igAccountID           string
+	currencyCode          string
 }
 
 func mustConnectDB() *gorm.DB {
@@ -87,7 +86,6 @@ func main() {
 	var e env.Reader
 	conf.debug = e.Bool("DEBUG")
 	conf.gatherPerformanceData = e.Bool("PERFORMANCE_DATA")
-	conf.importHistDataCSVFiles = e.List("IMPORT_HISTDATA_CSV_FILES")
 	conf.priceDBFile = e.String("PRICE_DB_FILE", "/data/EURUSD/db")
 	conf.instrument = e.String("INSTRUMENT", "CS.D.EURUSD.MINI.IP")
 	conf.currencyCode = e.String("CURRENCY_CODE", "EUR")

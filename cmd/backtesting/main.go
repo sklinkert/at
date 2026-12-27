@@ -34,31 +34,30 @@ func fatal(msg string, err error) {
 }
 
 var conf struct {
-	importHistDataCSVFiles []string
-	broker                 string
-	gatherPerformanceData  bool
-	instrument             string
-	persistData            bool
-	debug                  bool
-	dbHost                 string
-	dbUser                 string
-	dbPassword             string
-	dbName                 string
-	dbPort                 int
-	strategyName           string
-	priceDBFile            string
-	priceSource            string
-	yearFrom               int
-	yearTo                 int
-	monthFrom              int
-	monthTo                int
-	candleDuration         string
-	checkBalance           bool
-	igAPIURL               string
-	igIdentifier           string
-	igAPIKey               string
-	igPassword             string
-	igAccountID            string
+	broker                string
+	gatherPerformanceData bool
+	instrument            string
+	persistData           bool
+	debug                 bool
+	dbHost                string
+	dbUser                string
+	dbPassword            string
+	dbName                string
+	dbPort                int
+	strategyName          string
+	priceDBFile           string
+	priceSource           string
+	yearFrom              int
+	yearTo                int
+	monthFrom             int
+	monthTo               int
+	candleDuration        string
+	checkBalance          bool
+	igAPIURL              string
+	igIdentifier          string
+	igAPIKey              string
+	igPassword            string
+	igAccountID           string
 }
 
 func main() {
@@ -74,7 +73,6 @@ func main() {
 	conf.debug = e.Bool("DEBUG")
 	conf.gatherPerformanceData = e.Bool("PERFORMANCE_DATA")
 	conf.checkBalance = e.Bool("CHECK_BALANCE")
-	conf.importHistDataCSVFiles = e.List("IMPORT_HISTDATA_CSV_FILES")
 	conf.priceSource = e.String("PRICE_SOURCE", "LOCAL_DB")
 	conf.priceDBFile = e.String("PRICE_DB_FILE", "/data/EURUSD/db")
 	conf.instrument = e.String("INSTRUMENT", "CS.D.EURUSD.MINI.IP")
@@ -131,12 +129,6 @@ func main() {
 	}
 
 	slog.Info("Starting broker " + conf.broker)
-	var dataFeed backtest.Option
-	if len(conf.importHistDataCSVFiles) == 0 {
-		dataFeed = backtest.WithPriceDBFile(conf.priceDBFile, time.Minute)
-	} else {
-		dataFeed = backtest.WithTickDataFiles(conf.importHistDataCSVFiles)
-	}
 
 	periodFrom, periodTo := backtestPeriod(conf.yearFrom, conf.monthFrom, conf.yearTo, conf.monthTo)
 
@@ -160,7 +152,8 @@ func main() {
 	}
 	papperWallet := paperwallet.New(walletOptions...)
 
-	brokerBackend := backtest.New(conf.instrument, periodFrom, periodTo, papperWallet, dataFeed,
+	brokerBackend := backtest.New(conf.instrument, periodFrom, periodTo, papperWallet,
+		backtest.WithPriceDBFile(conf.priceDBFile, time.Minute),
 		backtest.WithCandlePeriod(candleDuration),
 		priceDBOption,
 	)
