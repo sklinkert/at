@@ -17,25 +17,27 @@ import (
 
 const openPositionsRefreshInterval = time.Second * 5
 const closedPositionsRefreshInterval = time.Second * 5
-const maxTokenRefreshFailures = 5
+const maxConfirmAttempts = 10
+const requestTimeout = time.Second * 30
 
 type Broker struct {
 	igHandle                   *igmarkets.IGMarkets
-	watchlistID                string
 	instrument                 string
 	loc                        *time.Location
 	cachedOpenPositions        []broker.Position
 	cachedClosedPositions      []broker.Position
 	openPositionsLastChecked   time.Time
 	closedPositionsLastChecked time.Time
-	tokenRefreshFailures       int
+	confirmDelay               time.Duration
 	sync.RWMutex
 }
 
 // New creates new broker instance and does the API login
 func New(instrument string, apiURL, apiKey, accountID, identifier, password string) (*Broker, error) {
+	ctx, cancel := requestContext()
+	defer cancel()
 	var igHandle = igmarkets.New(apiURL, apiKey, accountID, identifier, password)
-	if err := igHandle.Login(context.Background()); err != nil {
+	if err := igHandle.Login(ctx); err != nil {
 		return nil, err
 	}
 
@@ -45,40 +47,15 @@ func New(instrument string, apiURL, apiKey, accountID, identifier, password stri
 	}
 
 	b := &Broker{
-		igHandle:    igHandle,
-		watchlistID: "_at",
-		instrument:  instrument,
-		loc:         locBerlin,
+		igHandle:     igHandle,
+		instrument:   instrument,
+		loc:          locBerlin,
+		confirmDelay: time.Second,
 	}
-
-	const watchlistName = "_at"
-	watchlistID, err := b.getWatchListID(watchlistName)
-	if err != nil {
-		return nil, err
-	}
-	b.watchlistID = watchlistID
 
 	go b.refreshIGToken()
 
 	return b, nil
-}
-
-func (b *Broker) getWatchListID(watchlistName string) (watchlistID string, err error) {
-	b.RLock()
-	defer b.RUnlock()
-
-	watchlists, err := b.igHandle.GetAllWatchlists(context.Background())
-	if err != nil {
-		return "", err
-	}
-
-	for _, watchlist := range *watchlists {
-		if watchlist.Name == watchlistName {
-			watchlistID = watchlist.ID
-			break
-		}
-	}
-	return
 }
 
 // refreshIGHandle - new handle with fresh token
@@ -93,16 +70,18 @@ func (b *Broker) refreshIGToken() {
 		slog.Debug("Refreshing IG token")
 
 		b.Lock()
-		if err := b.igHandle.Login(context.Background()); err != nil {
-			slog.Error("Failed to refresh IG token", "error", err, "Failures", b.tokenRefreshFailures)
-			b.tokenRefreshFailures++
-			if b.tokenRefreshFailures > maxTokenRefreshFailures {
-				panic("too many failures for IG token refresh")
-			}
+		ctx, cancel := requestContext()
+		if err := b.igHandle.Login(ctx); err != nil {
+			slog.Error("Failed to refresh IG token", "error", err)
 		}
-		b.tokenRefreshFailures = 0
+		cancel()
 		b.Unlock()
 	}
+}
+
+// requestContext keeps a request that never ends from blocking all others.
+func requestContext() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), requestTimeout)
 }
 
 func toDirection(direction broker.BuyDirection) string {
@@ -144,6 +123,10 @@ func (b *Broker) BuyMarket(order broker.Order) (string, broker.Position, error) 
 	if order.HasTargetPrice() {
 		targetStr = order.TargetPrice.String()
 	}
+	stopLossStr := ""
+	if order.HasStopLossPrice() {
+		stopLossStr = order.StopLossPrice.String()
+	}
 
 	igOrder := igmarkets.OTCOrderRequest{
 		Epic:         order.Instrument,
@@ -153,7 +136,7 @@ func (b *Broker) BuyMarket(order broker.Order) (string, broker.Position, error) 
 		Size:         order.Size,
 		Expiry:       "-",
 		LimitLevel:   targetStr,
-		StopLevel:    order.StopLossPrice.String(),
+		StopLevel:    stopLossStr,
 		//GuaranteedStop: true,
 		ForceOpen: true,
 	}
@@ -168,7 +151,10 @@ func (b *Broker) BuyMarket(order broker.Order) (string, broker.Position, error) 
 	clog.Debug(fmt.Sprintf("New order: %v", order))
 
 	now := time.Now()
-	dealRef, err := b.igHandle.PlaceOTCOrder(context.Background(), igOrder)
+	ctx, cancel := requestContext()
+	defer cancel()
+	defer b.invalidateCache() // the position may exist even if this fails
+	dealRef, err := b.igHandle.PlaceOTCOrder(ctx, igOrder)
 	if err != nil {
 		clog.Error("Unable to place order", "error", err)
 		return "", broker.Position{}, err
@@ -177,30 +163,19 @@ func (b *Broker) BuyMarket(order broker.Order) (string, broker.Position, error) 
 	clog = clog.With("Reference", dealRef)
 	clog.Info(fmt.Sprintf("New order placed successfully. Took %s", time.Since(now)))
 
-	time.Sleep(1 * time.Second)
-
-	var confirmation *igmarkets.OTCDealConfirmation
-	attempts := 0
-	for {
-		attempts++
-		confirmation, err = b.igHandle.GetDealConfirmation(context.Background(), dealRef.DealReference)
-		if err != nil {
-			clog.Error("Error while getting deal confirmation for", "error", err)
-			if attempts >= 100 {
-				clog.Error("too many failures for b.igHandle.GetDealConfirmation(dealRef)", "dealRef", dealRef)
-			}
-			time.Sleep(1 * time.Second)
-			continue
-		}
-		break
+	confirmation, err := b.confirm(dealRef.DealReference)
+	if err != nil {
+		clog.Error("Order is not confirmed, check it at IG", "error", err)
+		return "", broker.Position{}, err
 	}
 
 	if confirmation.Status != "OPEN" {
 		clog.Error(fmt.Sprintf("Unexpected order status: %+v", confirmation), "Status", confirmation.Status)
-		return "", broker.Position{}, fmt.Errorf("unexpected order status %q", confirmation.Status)
+		return "", broker.Position{}, fmt.Errorf("unexpected order status %q: %s", confirmation.Status, confirmation.Reason)
 	}
-
-	b.openPositionsLastChecked = time.Time{} // invalidate cache
+	if len(confirmation.AffectedDeals) == 0 {
+		return "", broker.Position{}, fmt.Errorf("confirmation of %s contains no deal", dealRef.DealReference)
+	}
 
 	return dealRef.DealReference, broker.Position{
 		Reference:     toInternalReference(confirmation.AffectedDeals[0].DealID, confirmation.DealReference),
@@ -212,6 +187,27 @@ func (b *Broker) BuyMarket(order broker.Order) (string, broker.Position, error) 
 		StopLossPrice: decimal.NewFromFloat(confirmation.StopLevel),
 		Size:          order.Size,
 	}, nil
+}
+
+// confirm waits until IG has processed the deal.
+func (b *Broker) confirm(dealReference string) (*igmarkets.OTCDealConfirmation, error) {
+	var lastErr error
+	for range maxConfirmAttempts {
+		time.Sleep(b.confirmDelay)
+		ctx, cancel := requestContext()
+		confirmation, err := b.igHandle.GetDealConfirmation(ctx, dealReference)
+		cancel()
+		if err == nil {
+			return confirmation, nil
+		}
+		lastErr = err
+	}
+	return nil, fmt.Errorf("cannot confirm deal %s: %w", dealReference, lastErr)
+}
+
+func (b *Broker) invalidateCache() {
+	b.openPositionsLastChecked = time.Time{}
+	b.closedPositionsLastChecked = time.Time{}
 }
 
 func toInternalReference(dealID, dealReference string) string {
@@ -252,16 +248,22 @@ func (b *Broker) Sell(position broker.Position) error {
 		Expiry:    "-",
 	}
 
-	dealRef, err := b.igHandle.CloseOTCPosition(context.Background(), closeReq)
+	ctx, cancel := requestContext()
+	defer cancel()
+	defer b.invalidateCache()
+	dealRef, err := b.igHandle.CloseOTCPosition(ctx, closeReq)
 	if err != nil {
 		clog.Error("Unable to close position", "error", err)
 		return err
 	}
 
-	confirmation, err := b.igHandle.GetDealConfirmation(context.Background(), dealRef.DealReference)
+	confirmation, err := b.confirm(dealRef.DealReference)
 	if err != nil {
 		clog.Error("Cannot get deal confirmation", "error", err)
 		return err
+	}
+	if confirmation.DealStatus != "ACCEPTED" {
+		return fmt.Errorf("cannot close position %s: %s %s", position.Reference, confirmation.DealStatus, confirmation.Reason)
 	}
 
 	clog.Info("Deal confirmed",
@@ -272,10 +274,6 @@ func (b *Broker) Sell(position broker.Position) error {
 		"Reason", confirmation.Reason,
 		"Level", confirmation.Level,
 	)
-
-	// Invalidate cache
-	b.openPositionsLastChecked = time.Time{}
-	b.closedPositionsLastChecked = time.Time{}
 
 	return nil
 }
@@ -319,7 +317,9 @@ func (b *Broker) GetOpenPositions() ([]broker.Position, error) {
 	}
 
 	var positions []broker.Position
-	posResponse, err := b.igHandle.GetPositions(context.Background())
+	ctx, cancel := requestContext()
+	defer cancel()
+	posResponse, err := b.igHandle.GetPositions(ctx)
 	if err != nil {
 		return positions, err
 	}
@@ -350,6 +350,7 @@ func (b *Broker) GetOpenPositions() ([]broker.Position, error) {
 			BuyDirection:  direction,
 			TargetPrice:   decimal.NewFromFloat(position.LimitLevel),
 			StopLossPrice: decimal.NewFromFloat(position.StopLevel),
+			Size:          position.Size,
 		})
 	}
 
@@ -373,32 +374,22 @@ func (b *Broker) GetClosedPositions() ([]broker.Position, error) {
 	var positions []broker.Position
 	const transactionType = "ALL_DEAL"
 	var last24h = time.Now().Add(-(time.Hour * 24))
-	transResponse, err := b.igHandle.GetTransactions(context.Background(), transactionType, last24h)
+	ctx, cancel := requestContext()
+	defer cancel()
+	transResponse, err := b.igHandle.GetTransactions(ctx, transactionType, last24h)
 	if err != nil {
 		return positions, err
 	}
 
 	for _, transaction := range transResponse.Transactions {
-		buyTime, err := time.Parse("2006-01-02T15:04:05", transaction.OpenDateUtc)
-		if err != nil {
-			return positions, fmt.Errorf("cannot parse OpenDateUtc: %+v", transaction)
+		if transaction.CashTransaction {
+			continue // e.g. interest
 		}
-		sellTime, err := time.Parse("2006-01-02T15:04:05", transaction.DateUTC)
+		position, err := toClosedPosition(transaction)
 		if err != nil {
-			return positions, fmt.Errorf("cannot parse OpenDateUtc: %+v", transaction)
+			return nil, err
 		}
-
-		buyPrice, _ := decimal.NewFromString(transaction.OpenLevel)
-		sellPrice, _ := decimal.NewFromString(transaction.CloseLevel)
-
-		positions = append(positions, broker.Position{
-			Reference:  transaction.Reference,
-			Instrument: transaction.InstrumentName,
-			BuyPrice:   buyPrice,
-			BuyTime:    buyTime,
-			SellPrice:  sellPrice,
-			SellTime:   sellTime,
-		})
+		positions = append(positions, position)
 	}
 
 	b.RUnlock()
@@ -411,9 +402,33 @@ func (b *Broker) GetClosedPositions() ([]broker.Position, error) {
 	return positions, nil
 }
 
-func (b *Broker) ListenToPriceFeed(onTick func(tick.Tick)) {
-	const maxTimeDelta = time.Minute * 5
+func toClosedPosition(transaction igmarkets.Transaction) (broker.Position, error) {
+	buyTime, buyTimeErr := time.Parse("2006-01-02T15:04:05", transaction.OpenDateUtc)
+	sellTime, sellTimeErr := time.Parse("2006-01-02T15:04:05", transaction.DateUTC)
+	buyPrice, buyPriceErr := decimal.NewFromString(transaction.OpenLevel)
+	sellPrice, sellPriceErr := decimal.NewFromString(transaction.CloseLevel)
+	size, sizeErr := decimal.NewFromString(transaction.Size)
+	if err := errors.Join(buyTimeErr, sellTimeErr, buyPriceErr, sellPriceErr, sizeErr); err != nil {
+		return broker.Position{}, fmt.Errorf("cannot parse transaction %+v: %w", transaction, err)
+	}
 
+	direction := broker.BuyDirectionLong
+	if size.IsNegative() {
+		direction = broker.BuyDirectionShort
+	}
+	return broker.Position{
+		Reference:    transaction.Reference,
+		Instrument:   transaction.InstrumentName,
+		BuyDirection: direction,
+		BuyPrice:     buyPrice,
+		BuyTime:      buyTime,
+		SellPrice:    sellPrice,
+		SellTime:     sellTime,
+		Size:         size.Abs().InexactFloat64(),
+	}, nil
+}
+
+func (b *Broker) ListenToPriceFeed(onTick func(tick.Tick)) {
 	for {
 		time.Sleep(time.Second * 5)
 
@@ -435,41 +450,24 @@ func (b *Broker) ListenToPriceFeed(onTick func(tick.Tick)) {
 			if market.Epic != b.instrument {
 				continue
 			}
-			slog.Debug(fmt.Sprintf("Tick: %+v", market))
-
-			// Price is too old
-			if time.Since(market.Time) > maxTimeDelta {
-				slog.Error(fmt.Sprintf("Time delta too big: nowUTC %s received %s epic %s",
-					time.Now().UTC().String(), market.Time.String(), market.Epic))
+			currentTick, err := toTick(market, time.Now())
+			if err != nil {
+				slog.Error("Ignoring price", "error", err, "Epic", market.Epic)
 				continue
 			}
-
-			// Price is from future
-			nowUTC := time.Now().UTC()
-			marketTimeUTC := market.Time.UTC()
-			if marketTimeUTC.After(nowUTC.Add(maxTimeDelta)) {
-				slog.Error(fmt.Sprintf("price date %s is too far in future, skipping (nowUTC: %s)",
-					marketTimeUTC, nowUTC))
-				continue
-			}
-
-			bid := decimal.NewFromFloat(market.Bid)
-			ask := decimal.NewFromFloat(market.Ask)
-			tickData := tick.New(market.Epic, market.Time, bid, ask)
-
-			//if tickData.Datetime == timeOfLastPriceUpdate {
-			//	log.WithFields(log.Fields{
-			//		"price.Datetime":        tickData.Datetime,
-			//		"timeOfLastPriceUpdate": timeOfLastPriceUpdate,
-			//		"instrument":            b.instrument,
-			//	}).Warn("Received price is stale")
-			//	continue
-			//}
-			//timeOfLastPriceUpdate = tickData.Datetime
-
-			onTick(tickData)
+			onTick(currentTick)
 		}
 	}
+}
+
+func toTick(market igmarkets.LightStreamerTick, now time.Time) (tick.Tick, error) {
+	const maxTimeDelta = time.Minute * 5
+
+	if now.Sub(market.Time).Abs() > maxTimeDelta {
+		return tick.Tick{}, fmt.Errorf("price is from %s, now is %s", market.Time.UTC(), now.UTC())
+	}
+	currentTick := tick.New(market.Epic, market.Time, decimal.NewFromFloat(market.Bid), decimal.NewFromFloat(market.Ask))
+	return currentTick, currentTick.Validate()
 }
 
 func areMarketsOpen(now time.Time) bool {
@@ -491,7 +489,8 @@ func (b *Broker) CancelOrder(orderID string) error {
 	return errors.New("not supported")
 }
 
+// GetOpenOrders is always empty: market orders become positions at once, and
+// limit orders are not supported.
 func (b *Broker) GetOpenOrders() ([]broker.Order, error) {
-	// TODO
-	return []broker.Order{}, errors.New("not supported")
+	return nil, nil
 }

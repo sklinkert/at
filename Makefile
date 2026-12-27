@@ -10,7 +10,7 @@ GREMLINS_VERSION := v0.10.2
 
 COVERAGE_MIN := 85
 # Entry points and live broker connections are excluded, as in .gremlins.yaml.
-COVERAGE_PACKAGES = $(shell $(GO) list ./... | grep -vE '/cmd/|/internal/broker/(ig|coinbase)$$')
+COVERAGE_PACKAGES = $(shell $(GO) list ./... | grep -vE '/cmd/|/internal/broker/coinbase$$')
 comma := ,
 empty :=
 space := $(empty) $(empty)
