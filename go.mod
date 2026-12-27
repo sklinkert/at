@@ -10,7 +10,6 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/gorilla/websocket v1.5.3
 	github.com/jinzhu/copier v0.4.0
-	github.com/piquette/finance-go v1.1.0
 	github.com/preichenberger/go-coinbasepro/v2 v2.1.0
 	github.com/shopspring/decimal v1.4.0
 	github.com/sklinkert/circularbuffer v0.0.0-20210106170632-b66327ee381c
