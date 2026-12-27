@@ -3,7 +3,7 @@ unleash:
   # Entry points and live broker connections are excluded, as in COVERAGE_PACKAGES (Makefile).
   exclude-files:
     - ^cmd/
-    - ^internal/broker/(ig|coinbase)/
+    - ^internal/broker/coinbase/
   timeout-max: 30s
   threshold:
     # Percent of mutants in tested code that the tests must catch.
