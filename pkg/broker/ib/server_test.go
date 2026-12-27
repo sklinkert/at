@@ -29,9 +29,14 @@ type server struct {
 	orders   []*serverOrder
 	execs    []*ibapi.Execution
 	held     float64
+	fills    int
 
 	refuse         error            // connection attempts fail
 	rejections     map[string]int64 // error code by order type
+	silent         bool             // no answers to orders
+	keepCanceled   bool             // canceling has no effect
+	fillMarket     bool             // market orders are filled at once, for 100
+	latePositions  bool             // positions are reported after the executions
 	connects       int
 	priceRequests  []int64
 	marketDataType int64

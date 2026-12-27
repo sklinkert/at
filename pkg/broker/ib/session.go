@@ -26,6 +26,7 @@ type session struct {
 	positionsEnd  bool
 
 	priceRequest int64
+	bid, ask     float64
 }
 
 func (s *session) takeID() int64 {
