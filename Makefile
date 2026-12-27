@@ -8,7 +8,7 @@ GOFMT_DIRS := cmd internal pkg
 GREMLINS ?= gremlins
 GREMLINS_VERSION := v0.10.2
 
-COVERAGE_MIN := 85
+COVERAGE_MIN := 90
 # Entry points and live broker connections are excluded, as in .gremlins.yaml.
 COVERAGE_PACKAGES = $(shell $(GO) list ./... | grep -vE '/cmd/|/internal/broker/coinbase$$')
 comma := ,

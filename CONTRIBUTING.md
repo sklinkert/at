@@ -33,7 +33,7 @@ docker run -d --rm -p 5432:5432 -e POSTGRES_PASSWORD=test postgres:17
 TEST_POSTGRES_DSN="host=localhost user=postgres password=test dbname=postgres sslmode=disable" go test ./internal/storage
 ```
 
-The minimums for coverage (`COVERAGE_MIN` in the `Makefile`) and mutation testing (`.gremlins.yaml`) are both 85% and must not be lowered.
+The minimums for coverage (`COVERAGE_MIN` in the `Makefile`) and mutation testing (`.gremlins.yaml`) are 90% and 85%. They must not be lowered.
 
 ## Project layout
 

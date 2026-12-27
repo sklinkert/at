@@ -169,27 +169,32 @@ func (c *Chart) RenderEquityCurve(w io.Writer) error {
 	return t.Execute(w, chartData)
 }
 
-func (c *Chart) Start() error {
-	http.Handle(
+func (c *Chart) handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.Handle(
 		"/assets/",
 		http.FileServer(http.FS(staticFiles)),
 	)
 
-	http.HandleFunc("/chart", func(w http.ResponseWriter, req *http.Request) {
+	mux.HandleFunc("/chart", func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Add("Content-Type", "text/html")
 		if err := c.RenderChart(w); err != nil {
 			slog.Error("RenderChart() failed", "error", err)
 		}
 	})
-	http.HandleFunc("/equity", func(w http.ResponseWriter, req *http.Request) {
+	mux.HandleFunc("/equity", func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Add("Content-Type", "text/html")
 		if err := c.RenderEquityCurve(w); err != nil {
 			slog.Error("RenderChart() failed", "error", err)
 		}
 	})
+	return mux
+}
+
+func (c *Chart) Start() error {
 	fmt.Printf("Chart available at http://localhost:%d/chart\n", c.port)
 	fmt.Printf("Equity curve available at http://localhost:%d/equity\n", c.port)
-	return http.ListenAndServe(fmt.Sprintf(":%d", c.port), nil)
+	return http.ListenAndServe(fmt.Sprintf(":%d", c.port), c.handler())
 }
 
 type Option func(*Chart)
