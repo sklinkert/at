@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sklinkert/at/internal/storage"
+	"github.com/sklinkert/at/pkg/storage"
 	"github.com/sklinkert/at/pkg/tick"
 	"gorm.io/driver/postgres"
 	"gorm.io/driver/sqlite"

@@ -3,19 +3,19 @@ SHELL := bash
 GO ?= go
 GOLANGCI_LINT ?= golangci-lint
 PACKAGES := ./...
-GOFMT_DIRS := cmd internal pkg
+GOFMT_DIRS := cmd examples internal pkg
 
 GREMLINS ?= gremlins
 GREMLINS_VERSION := v0.10.2
 
 COVERAGE_MIN := 90
 # Entry points and live broker connections are excluded, as in .gremlins.yaml.
-COVERAGE_PACKAGES = $(shell $(GO) list ./... | grep -vE '/cmd/|/internal/broker/coinbase$$')
+COVERAGE_PACKAGES = $(shell $(GO) list ./... | grep -vE '/cmd/|/pkg/broker/coinbase$$')
 comma := ,
 empty :=
 space := $(empty) $(empty)
 
-.PHONY: build test cover mutation install-gremlins vet fmt fmt-check lint tidy docker clean help
+.PHONY: build test example cover mutation install-gremlins vet fmt fmt-check lint tidy docker clean help
 
 ## build: compile all packages
 build:
@@ -24,6 +24,10 @@ build:
 ## test: run tests with the race detector and coverage
 test:
 	$(GO) test -race -cover $(PACKAGES)
+
+## example: test the example project, which uses at as a library
+example:
+	cd examples/custom-strategy && $(GO) vet ./... && $(GO) test ./...
 
 ## cover: run tests and fail if coverage is below COVERAGE_MIN
 cover:
