@@ -52,6 +52,8 @@ func (c Config) withDefaults() Config {
 type client interface {
 	ConnectContext(ctx context.Context, host string, port int, clientID int64) error
 	Disconnect() error
+	PlaceOrder(orderID int64, contract *ibapi.Contract, order *ibapi.Order)
+	CancelOrder(orderID int64, orderCancel ibapi.OrderCancel)
 	ReqMarketDataType(marketDataType int64)
 	ReqMktData(reqID int64, contract *ibapi.Contract, genericTickList string, snapshot, regulatorySnapshot bool, options []ibapi.TagValue)
 	ReqOpenOrders()
