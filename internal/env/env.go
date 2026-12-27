@@ -7,6 +7,8 @@ import (
 	"os"
 	"strconv"
 	"strings"
+
+	"github.com/shopspring/decimal"
 )
 
 // Reader collects all problems, so that Err reports them at once.
@@ -36,6 +38,17 @@ func (r *Reader) RequiredString(key string) string {
 
 func (r *Reader) Int(key string, fallback int) int {
 	return parse(r, key, fallback, strconv.Atoi)
+}
+
+// Amount reads a decimal number that is not negative.
+func (r *Reader) Amount(key string, fallback decimal.Decimal) decimal.Decimal {
+	return parse(r, key, fallback, func(value string) (decimal.Decimal, error) {
+		amount, err := decimal.NewFromString(value)
+		if err == nil && amount.IsNegative() {
+			err = errors.New("must not be negative")
+		}
+		return amount, err
+	})
 }
 
 func (r *Reader) Bool(key string) bool {

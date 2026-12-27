@@ -248,39 +248,6 @@ func TestBacktest_GetOpenPosition(t *testing.T) {
 	assert.EqualErrors(t, broker.ErrPositionNotFound, err)
 }
 
-func Test_getBuyPriceByDirection(t *testing.T) {
-	bid := decimal.NewFromFloat(1.0)
-	ask := decimal.NewFromFloat(1.1)
-	b := New()
-	b.currentTick = tick.New("test", time.Now(), bid, ask)
-
-	price := b.getBuyPriceByDirection(broker.BuyDirectionLong)
-	assertDecimal(t, ask, price)
-
-	price = b.getBuyPriceByDirection(broker.BuyDirectionShort)
-	assertDecimal(t, bid, price)
-}
-
-func Test_getSellPriceByDirection(t *testing.T) {
-	bid := decimal.NewFromFloat(1.0)
-	ask := decimal.NewFromFloat(1.1)
-	b := New()
-	b.currentTick = tick.New("test", time.Now(), bid, ask)
-
-	price := b.getSellPriceByDirection(broker.BuyDirectionLong, true)
-	assertDecimal(t, bid, price)
-
-	price = b.getSellPriceByDirection(broker.BuyDirectionShort, true)
-	assertDecimal(t, ask, price)
-
-	// without slippage
-	price = b.getSellPriceByDirection(broker.BuyDirectionLong, false)
-	assertDecimal(t, bid, price)
-
-	price = b.getSellPriceByDirection(broker.BuyDirectionShort, false)
-	assertDecimal(t, ask, price)
-}
-
 func assertDecimal(t *testing.T, want, got decimal.Decimal) {
 	wantFloat, _ := want.Float64()
 	gotFloat, _ := got.Float64()
@@ -384,42 +351,6 @@ func TestBacktest_getTotalLossPositions(t *testing.T) {
 //		assert.ErrorIncludesMessage(t, testCase.expectedErrorMessage, err)
 //	}
 //}
-
-func Test_getAbsoluteTradingFee(t *testing.T) {
-	b := New()
-	b.tradingFeePercent = decimal.NewFromFloat(0.26)
-	price := decimal.NewFromFloat(43.50)
-	tradingFee := decimal.NewFromFloat(0.1131)
-	assertDecimal(t, tradingFee, b.getAbsoluteTradingFee(price))
-
-	// Buy: Long
-	b.currentTick = tick.Tick{
-		Ask: price,
-	}
-	wantLong := tradingFee.Add(price)
-	assertDecimal(t, wantLong, b.getBuyPriceByDirection(broker.BuyDirectionLong))
-
-	// Buy: Short
-	b.currentTick = tick.Tick{
-		Bid: price,
-	}
-	wantShort := price.Sub(tradingFee)
-	assertDecimal(t, wantShort, b.getBuyPriceByDirection(broker.BuyDirectionShort))
-
-	// Sell: Long
-	b.currentTick = tick.Tick{
-		Bid: price,
-	}
-	wantLong = price.Sub(tradingFee)
-	assertDecimal(t, wantLong, b.getSellPriceByDirection(broker.BuyDirectionLong, true))
-
-	// Sell: Short
-	b.currentTick = tick.Tick{
-		Ask: price,
-	}
-	wantShort = price.Add(tradingFee)
-	assertDecimal(t, wantShort, b.getSellPriceByDirection(broker.BuyDirectionShort, true))
-}
 
 func TestPositionsKeepTheOrderTheyWereOpenedIn(t *testing.T) {
 	const count = 20

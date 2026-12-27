@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/shopspring/decimal"
 )
 
 func TestReader_Values(t *testing.T) {
@@ -39,6 +41,24 @@ func TestReader_Bool(t *testing.T) {
 		var r Reader
 		if got := r.Bool("DEBUG"); got != want || r.Err() != nil {
 			t.Errorf("DEBUG=%s: got %t, %v", value, got, r.Err())
+		}
+	}
+}
+
+func TestReader_Amount(t *testing.T) {
+	fallback := decimal.NewFromInt(7)
+	for value, want := range map[string]string{"0.00015": "0.00015", "0": "0", "": "7"} {
+		t.Setenv("FEE", value)
+		var r Reader
+		if got := r.Amount("FEE", fallback); got.String() != want || r.Err() != nil {
+			t.Errorf("FEE=%s: got %s, %v", value, got, r.Err())
+		}
+	}
+	for _, value := range []string{"-0.1", "0,1", "1%"} {
+		t.Setenv("FEE", value)
+		var r Reader
+		if got := r.Amount("FEE", fallback); !got.Equal(fallback) || r.Err() == nil {
+			t.Errorf("FEE=%s: got %s, %v", value, got, r.Err())
 		}
 	}
 }

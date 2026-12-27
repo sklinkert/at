@@ -39,13 +39,13 @@ You get a summary (shortened here):
 
 ```
   Initial balance: 1000
-      End Balance: 999.741378091
+      End Balance: 999.7341098004
            Period: 04.01.2021 -> 05.01.2021
   Total positions: 69 (33 long, 36 short)
  Profit positions: 26 (37.68%)
-          Max win: 0.19% 0.00 (24.18 pips)
-         Max loss: -0.61% -0.01 (-77.44 pips)
-Total performance: -0.26 (-2586.22 pips)
+          Max win: 0.18% 0.00 (22.91 pips)
+         Max loss: -0.62% -0.01 (-78.70 pips)
+Total performance: -0.27 (-2658.90 pips)
 ```
 
 | Result | Where |
@@ -117,7 +117,9 @@ Coinbase returns 300 candles per request, so short candles over a long period ta
 
 By default, positions can be larger than the balance, as with leveraged forex and CFD accounts. Set `CHECK_BALANCE=1` to reject orders that the balance cannot pay for.
 
-All settings and their defaults are in [`.env.example`](.env.example). Starting balance and trading fee are set in [`cmd/backtesting/main.go`](cmd/backtesting/main.go).
+Set the costs of your broker, otherwise the results look too good: `TRADING_FEE_PERCENT` is charged for every purchase and every sale, `SLIPPAGE` is how much worse than quoted your price is, for example `0.0001` for EUR/USD. If your prices have no spread, add half of it to the slippage.
+
+All settings and their defaults are in [`.env.example`](.env.example).
 
 ## Trade live
 
