@@ -43,6 +43,7 @@ type orderState struct {
 	Filled decimal.Decimal // as reported with the status, executions can arrive later
 
 	acknowledged bool
+	seen         bool // reported by IB since the last connect
 }
 
 type fill struct {
