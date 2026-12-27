@@ -53,6 +53,9 @@ var conf struct {
 	monthTo               int
 	candleDuration        string
 	checkBalance          bool
+	initialBalance        decimal.Decimal
+	tradingFeePercent     decimal.Decimal
+	slippage              decimal.Decimal
 	igAPIURL              string
 	igIdentifier          string
 	igAPIKey              string
@@ -73,6 +76,9 @@ func main() {
 	conf.debug = e.Bool("DEBUG")
 	conf.gatherPerformanceData = e.Bool("PERFORMANCE_DATA")
 	conf.checkBalance = e.Bool("CHECK_BALANCE")
+	conf.initialBalance = e.Amount("INITIAL_BALANCE", decimal.NewFromInt(1000))
+	conf.tradingFeePercent = e.Amount("TRADING_FEE_PERCENT", decimal.NewFromFloat(0.01))
+	conf.slippage = e.Amount("SLIPPAGE", decimal.Zero)
 	conf.priceSource = e.String("PRICE_SOURCE", "LOCAL_DB")
 	conf.priceDBFile = e.String("PRICE_DB_FILE", "/data/EURUSD/db")
 	conf.instrument = e.String("INSTRUMENT", "CS.D.EURUSD.MINI.IP")
@@ -140,12 +146,10 @@ func main() {
 		priceDBOption = backtest.WithQuotesSource(backtest.QuotesSourceSqlite)
 	}
 
-	initialBalance := decimal.NewFromFloat(1000)
-	tradingFeePercent := decimal.NewFromFloat(0.01)
 	walletOptions := []paperwallet.Option{
-		paperwallet.WithInitialBalance(initialBalance),
-		paperwallet.WithTradingFeePercent(tradingFeePercent),
-		//paperwallet.WithSlippage(slippageAbsolute),
+		paperwallet.WithInitialBalance(conf.initialBalance),
+		paperwallet.WithTradingFeePercent(conf.tradingFeePercent),
+		paperwallet.WithSlippage(conf.slippage),
 	}
 	if conf.checkBalance {
 		walletOptions = append(walletOptions, paperwallet.WithBalanceCheck())

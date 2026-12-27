@@ -18,7 +18,6 @@ type Paperwallet struct {
 
 	tradingFeePercent decimal.Decimal
 	totalTradingFee   decimal.Decimal
-	spreadInCents     decimal.Decimal
 	slippageAbsolute  decimal.Decimal
 	balanceCheck      bool
 	currentTick       tick.Tick
@@ -34,22 +33,15 @@ func WithInitialBalance(balance decimal.Decimal) Option {
 	}
 }
 
-// WithSpread - additional bid/ask spread
-func WithSpread(spreadInCents decimal.Decimal) Option {
-	return func(paperwallet *Paperwallet) {
-		paperwallet.spreadInCents = spreadInCents
-	}
-}
-
-// WithTradingFeePercent - fee that is added to bid/ask
+// WithTradingFeePercent - fee in percent of the price, for every purchase and every sale.
 func WithTradingFeePercent(feePercent decimal.Decimal) Option {
 	return func(paperwallet *Paperwallet) {
 		paperwallet.tradingFeePercent = feePercent
 	}
 }
 
-// WithSlippage - slippage that is added to the price when buying/selling.
-// Makes it a bit more disadvantageous but also more realistic
+// WithSlippage - how much worse than quoted a price is, in units of the price. Prices
+// of target orders are guaranteed.
 func WithSlippage(slippageAbsolute decimal.Decimal) Option {
 	return func(paperwallet *Paperwallet) {
 		paperwallet.slippageAbsolute = slippageAbsolute

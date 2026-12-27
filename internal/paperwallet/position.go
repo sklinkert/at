@@ -55,10 +55,12 @@ func (pw *Paperwallet) openPosition(orderID string, order broker.Order) broker.P
 		panic(fmt.Sprintf("Buy: Position %q already exists", positionRef))
 	}
 
+	price, tradingFee := pw.quoteBuyPrice(order.Direction)
+	pw.addTradingFee(tradingFee, order.Size)
 	position := broker.Position{
 		Reference:     positionRef,
 		Instrument:    order.Instrument,
-		BuyPrice:      pw.getBuyPriceByDirection(order.Direction),
+		BuyPrice:      price,
 		BuyTime:       pw.currentTick.Datetime,
 		BuyDirection:  order.Direction,
 		TargetPrice:   order.TargetPrice,
@@ -77,25 +79,19 @@ func (pw *Paperwallet) openPosition(orderID string, order broker.Order) broker.P
 	return position
 }
 
-func (pw *Paperwallet) getSellPriceByDirection(direction broker.BuyDirection, slippage bool) decimal.Decimal {
-	switch direction {
-	case broker.BuyDirectionLong:
-		if slippage {
-			tradingFee := pw.getAbsoluteTradingFee(pw.currentTick.Bid)
-			pw.totalTradingFee = pw.totalTradingFee.Add(tradingFee)
-			return pw.currentTick.Bid.Sub(pw.slippageAbsolute).Sub(tradingFee)
-		}
-		return pw.currentTick.Bid
-	case broker.BuyDirectionShort:
-		if slippage {
-			tradingFee := pw.getAbsoluteTradingFee(pw.currentTick.Ask)
-			pw.totalTradingFee = pw.totalTradingFee.Add(tradingFee)
-			return pw.currentTick.Ask.Add(pw.slippageAbsolute).Add(tradingFee)
-		}
-		return pw.currentTick.Ask
-	default:
-		panic(fmt.Sprintf("unsupported direction: %v", direction))
+// sellPrice returns what is left of the quote for a long position, or what has to be
+// paid for a short position.
+func (pw *Paperwallet) sellPrice(direction broker.BuyDirection, quote, slippage decimal.Decimal) (price, tradingFee decimal.Decimal) {
+	tradingFee = pw.getAbsoluteTradingFee(quote)
+	costs := slippage.Add(tradingFee)
+	if direction == broker.BuyDirectionShort {
+		return quote.Add(costs), tradingFee
 	}
+	return quote.Sub(costs), tradingFee
+}
+
+func (pw *Paperwallet) addTradingFee(tradingFee decimal.Decimal, size float64) {
+	pw.totalTradingFee = pw.totalTradingFee.Add(tradingFee.Mul(decimal.NewFromFloat(size)))
 }
 
 var dec100 = decimal.NewFromFloat(100)
@@ -104,17 +100,15 @@ func (pw *Paperwallet) getAbsoluteTradingFee(price decimal.Decimal) decimal.Deci
 	return price.Div(dec100).Mul(pw.tradingFeePercent)
 }
 
-func (pw *Paperwallet) sell(position broker.Position, optionalSellPrice decimal.Decimal, slippage bool, reason string) error {
+func (pw *Paperwallet) sell(position broker.Position, quote, slippage decimal.Decimal, reason string) error {
 	position, exists := pw.openPositions[position.Reference]
 	if !exists {
 		return broker.ErrPositionNotFound
 	}
 
-	if optionalSellPrice.IsZero() {
-		position.SellPrice = pw.getSellPriceByDirection(position.BuyDirection, slippage)
-	} else {
-		position.SellPrice = optionalSellPrice
-	}
+	var tradingFee decimal.Decimal
+	position.SellPrice, tradingFee = pw.sellPrice(position.BuyDirection, quote, slippage)
+	pw.addTradingFee(tradingFee, position.Size)
 	position.SellTime = pw.currentTick.Datetime
 
 	_, exists = pw.closedPositions[position.Reference]
@@ -150,7 +144,11 @@ func (pw *Paperwallet) Sell(position broker.Position) error {
 	pw.Lock()
 	defer pw.Unlock()
 
-	return pw.sell(position, decimal.Decimal{}, true, "Initiated by trader")
+	quote := pw.currentTick.Bid
+	if position.BuyDirection == broker.BuyDirectionShort {
+		quote = pw.currentTick.Ask
+	}
+	return pw.sell(position, quote, pw.slippageAbsolute, "Initiated by trader")
 }
 
 func (pw *Paperwallet) buyCheckTargetAndStopLoss(order broker.Order) error {
@@ -175,12 +173,6 @@ func (pw *Paperwallet) buyCheckTargetAndStopLoss(order broker.Order) error {
 	return nil
 }
 
-func (pw *Paperwallet) getBuyPriceByDirection(direction broker.BuyDirection) decimal.Decimal {
-	price, tradingFee := pw.quoteBuyPrice(direction)
-	pw.totalTradingFee = pw.totalTradingFee.Add(tradingFee)
-	return price
-}
-
 func (pw *Paperwallet) quoteBuyPrice(direction broker.BuyDirection) (price, tradingFee decimal.Decimal) {
 	switch direction {
 	case broker.BuyDirectionLong:
@@ -201,12 +193,12 @@ func (pw *Paperwallet) checkOpenPositionsTarget(position broker.Position) (posit
 
 	if position.BuyDirection == broker.BuyDirectionLong {
 		if pw.currentTick.Bid.GreaterThanOrEqual(position.TargetPrice) {
-			_ = pw.sell(position, position.TargetPrice, false, "Target hit")
+			_ = pw.sell(position, position.TargetPrice, decimal.Zero, "Target hit")
 			return true
 		}
 	} else {
 		if pw.currentTick.Ask.LessThanOrEqual(position.TargetPrice) {
-			_ = pw.sell(position, position.TargetPrice, false, "Target hit")
+			_ = pw.sell(position, position.TargetPrice, decimal.Zero, "Target hit")
 			return true
 		}
 	}
@@ -220,12 +212,12 @@ func (pw *Paperwallet) checkOpenPositionsStopLoss(position broker.Position) (pos
 
 	if position.BuyDirection == broker.BuyDirectionLong {
 		if pw.currentTick.Bid.LessThanOrEqual(position.StopLossPrice) {
-			_ = pw.sell(position, position.StopLossPrice, false, "Stop loss hit")
+			_ = pw.sell(position, position.StopLossPrice, pw.slippageAbsolute, "Stop loss hit")
 			return true
 		}
 	} else {
 		if pw.currentTick.Ask.GreaterThanOrEqual(position.StopLossPrice) {
-			_ = pw.sell(position, position.StopLossPrice, false, "Stop loss hit")
+			_ = pw.sell(position, position.StopLossPrice, pw.slippageAbsolute, "Stop loss hit")
 			return true
 		}
 	}
