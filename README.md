@@ -46,7 +46,14 @@ You get a summary (shortened here):
           Max win: 0.18% 0.00 (22.91 pips)
          Max loss: -0.62% -0.01 (-78.70 pips)
 Total performance: -0.27 (-2658.90 pips)
+     Max drawdown: -0.03% -0.27
+     Sharpe ratio: n/a
+    Profit factor: 0.15
 ```
+
+- **Max drawdown:** the largest loss from a peak of the account value, including open positions.
+- **Sharpe ratio:** yearly return compared to its ups and downs, from daily values. Needs at least 30 days.
+- **Profit factor:** all profits divided by all losses. Below 1, the strategy loses money.
 
 | Result | Where |
 |---|---|

@@ -20,6 +20,7 @@ type Paperwallet struct {
 	totalTradingFee   decimal.Decimal
 	slippageAbsolute  decimal.Decimal
 	balanceCheck      bool
+	equity            equityCurve
 	currentTick       tick.Tick
 	sync.RWMutex
 }
@@ -70,6 +71,7 @@ func New(options ...Option) *Paperwallet {
 	for _, option := range options {
 		option(pw)
 	}
+	pw.equity = newEquityCurve(pw.initialBalance.InexactFloat64())
 
 	return pw
 }

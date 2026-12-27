@@ -148,7 +148,11 @@ func (pw *Paperwallet) Sell(position broker.Position) error {
 	if position.BuyDirection == broker.BuyDirectionShort {
 		quote = pw.currentTick.Ask
 	}
-	return pw.sell(position, quote, pw.slippageAbsolute, "Initiated by trader")
+	if err := pw.sell(position, quote, pw.slippageAbsolute, "Initiated by trader"); err != nil {
+		return err
+	}
+	pw.trackEquity()
+	return nil
 }
 
 func (pw *Paperwallet) buyCheckTargetAndStopLoss(order broker.Order) error {
@@ -229,6 +233,7 @@ func (pw *Paperwallet) SetCurrenctPrice(currentTick tick.Tick) {
 	pw.currentTick = currentTick
 	pw.checkOpenOrders()
 	pw.checkOpenPositions()
+	pw.trackEquity()
 	pw.Unlock()
 }
 
