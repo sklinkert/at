@@ -5,10 +5,6 @@ import (
 	"time"
 )
 
-func timeZoneOffset2Location(timeZoneOffset int) *time.Location {
-	var name = fmt.Sprintf("UTC+%d", timeZoneOffset)
-	if timeZoneOffset < 0 {
-		name = fmt.Sprintf("UTC-%d", timeZoneOffset)
-	}
-	return time.FixedZone(name, timeZoneOffset)
+func timeZoneOffset2Location(offsetHours int) *time.Location {
+	return time.FixedZone(fmt.Sprintf("UTC%+d", offsetHours), offsetHours*60*60)
 }

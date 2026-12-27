@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 )
 
 // MarketData - Subset of OTCWorkingOrder
@@ -19,7 +20,7 @@ type MarketData struct {
 	InstrumentType           string  `json:"instrumentType"`
 	LotSize                  float64 `json:"lotSize"`
 	Low                      float64 `json:"low"`
-	MarektStatus             string  `json:"marketStatus"`
+	MarketStatus             string  `json:"marketStatus"`
 	NetChange                float64 `json:"netChange"`
 	Offer                    float64 `json:"offer"`
 	PercentageChange         float64 `json:"percentageChange"`
@@ -113,8 +114,8 @@ func (ig *IGMarkets) MarketSearch(ctx context.Context, term string) (*MarketSear
 	bodyReq := new(bytes.Buffer)
 
 	// E.g. https://demo-api.ig.com/gateway/deal/markets?searchTerm=DE0005008007
-	url := fmt.Sprintf("%s/gateway/deal/markets?searchTerm=%s", ig.APIURL, term)
-	req, err := http.NewRequest("GET", url, bodyReq)
+	searchURL := fmt.Sprintf("%s/gateway/deal/markets?searchTerm=%s", ig.APIURL, url.QueryEscape(term))
+	req, err := http.NewRequest("GET", searchURL, bodyReq)
 	if err != nil {
 		return nil, fmt.Errorf("igmarkets: unable to get markets data: %v", err)
 	}

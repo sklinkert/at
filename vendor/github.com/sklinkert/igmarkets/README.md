@@ -11,6 +11,7 @@ Reference: https://labs.ig.com/rest-trading-api-reference
 ### Lightstreamer
 
 - Create session, add subscription(control), bind session
+- Prices (`SubscribePrices`), chart ticks and candles, trade updates
 
 ### Account
 
@@ -90,13 +91,13 @@ func main() {
         // Place a new order
         order := igmarkets.OTCOrderRequest{
                 Epic:           "CS.D.EURUSD.CFD.IP",
-                OrderType:      "MARKET",
+                OrderType:      igmarkets.OrderTypeMarket,
                 CurrencyCode:   "USD",
-                Direction:      "BUY",
+                Direction:      igmarkets.DirectionBuy,
                 Size:           1.0,
-                Expiry:         "-",
-                StopDistance:   "10", // Pips
-                LimitDistance:  "5",  // Pips
+                Expiry:         igmarkets.ExpiryNone,
+                StopDistance:   10, // Pips
+                LimitDistance:  5,  // Pips
                 GuaranteedStop: true,
                 ForceOpen:      true,
         }
@@ -148,35 +149,39 @@ More examples can be found [here](https://github.com/sklinkert/igmarkets/tree/ma
 ### LightStreamer API Subscription Example
 
 ```go
-    var ctx = context.Background()
-	for {
-		tickChan := make(chan igmarkets.LightStreamerTick)
-    err := igHandle.OpenLightStreamerSubscription(ctx, []string{"CS.D.BITCOIN.CFD.IP"}, tickChan)
-		if err != nil {
-      log.WithError(err).Error("OpenLightStreamerSubscription() failed")
-		}
+ctx := context.Background()
 
-		for tick := range tickChan {
-			log.Infof("tick: %+v", tick)
-		}
+conn, err := ig.NewLightStreamerConnection(ctx) // reconnects on its own
+if err != nil {
+	slog.Error("connecting failed", "error", err)
+	return
+}
+defer conn.Close()
 
-		log.Infof("Server closed stream, restarting...")
-  }
+ticks, err := conn.SubscribeChartTicks(ctx, 100, "CS.D.BITCOIN.CFD.IP")
+if err != nil {
+	slog.Error("subscribing failed", "error", err)
+	return
+}
+
+for tick := range ticks {
+	slog.Info("tick received", "tick", tick)
+}
 ```
 
 Output:
 
 ```
-INFO[0003] tick: {Epic:CS.D.BITCOIN.CFD.IP Time:2020-11-22 14:14:15 +0000 UTC Bid:18230.35 Ask:18266.35} 
-INFO[0003] tick: {Epic:CS.D.BITCOIN.CFD.IP Time:2020-11-22 14:14:15 +0000 UTC Bid:18230.45 Ask:18266.45} 
-INFO[0003] tick: {Epic:CS.D.BITCOIN.CFD.IP Time:2020-11-22 14:14:16 +0000 UTC Bid:18231.14 Ask:18267.14} 
-INFO[0003] tick: {Epic:CS.D.BITCOIN.CFD.IP Time:2020-11-22 14:14:16 +0000 UTC Bid:18231.04 Ask:18267.04} 
-INFO[0004] tick: {Epic:CS.D.BITCOIN.CFD.IP Time:2020-11-22 14:14:16 +0000 UTC Bid:18231.53 Ask:18267.53} 
-INFO[0004] tick: {Epic:CS.D.BITCOIN.CFD.IP Time:2020-11-22 14:14:16 +0000 UTC Bid:18231.35 Ask:18267.35} 
-INFO[0004] tick: {Epic:CS.D.BITCOIN.CFD.IP Time:2020-11-22 14:14:17 +0000 UTC Bid:18230.64 Ask:18266.64} 
-INFO[0004] tick: {Epic:CS.D.BITCOIN.CFD.IP Time:2020-11-22 14:14:17 +0000 UTC Bid:18231.08 Ask:18267.08} 
-INFO[0005] tick: {Epic:CS.D.BITCOIN.CFD.IP Time:2020-11-22 14:14:17 +0000 UTC Bid:18231.36 Ask:18267.36} 
-INFO[0005] tick: {Epic:CS.D.BITCOIN.CFD.IP Time:2020-11-22 14:14:17 +0000 UTC Bid:18230.93 Ask:18266.93} 
+2020/11/22 14:14:15 INFO tick received tick="{Epic:CS.D.BITCOIN.CFD.IP Time:2020-11-22 14:14:15 +0000 UTC Bid:18230.35 Ask:18266.35}"
+2020/11/22 14:14:15 INFO tick received tick="{Epic:CS.D.BITCOIN.CFD.IP Time:2020-11-22 14:14:15 +0000 UTC Bid:18230.45 Ask:18266.45}"
+2020/11/22 14:14:16 INFO tick received tick="{Epic:CS.D.BITCOIN.CFD.IP Time:2020-11-22 14:14:16 +0000 UTC Bid:18231.14 Ask:18267.14}"
+2020/11/22 14:14:16 INFO tick received tick="{Epic:CS.D.BITCOIN.CFD.IP Time:2020-11-22 14:14:16 +0000 UTC Bid:18231.04 Ask:18267.04}"
+2020/11/22 14:14:16 INFO tick received tick="{Epic:CS.D.BITCOIN.CFD.IP Time:2020-11-22 14:14:16 +0000 UTC Bid:18231.53 Ask:18267.53}"
+2020/11/22 14:14:16 INFO tick received tick="{Epic:CS.D.BITCOIN.CFD.IP Time:2020-11-22 14:14:16 +0000 UTC Bid:18231.35 Ask:18267.35}"
+2020/11/22 14:14:17 INFO tick received tick="{Epic:CS.D.BITCOIN.CFD.IP Time:2020-11-22 14:14:17 +0000 UTC Bid:18230.64 Ask:18266.64}"
+2020/11/22 14:14:17 INFO tick received tick="{Epic:CS.D.BITCOIN.CFD.IP Time:2020-11-22 14:14:17 +0000 UTC Bid:18231.08 Ask:18267.08}"
+2020/11/22 14:14:17 INFO tick received tick="{Epic:CS.D.BITCOIN.CFD.IP Time:2020-11-22 14:14:17 +0000 UTC Bid:18231.36 Ask:18267.36}"
+2020/11/22 14:14:17 INFO tick received tick="{Epic:CS.D.BITCOIN.CFD.IP Time:2020-11-22 14:14:17 +0000 UTC Bid:18230.93 Ask:18266.93}"
 ```
 
 

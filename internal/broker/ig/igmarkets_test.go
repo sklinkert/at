@@ -213,15 +213,15 @@ func TestGetClosedPositions_Fails(t *testing.T) {
 }
 
 func TestToTick(t *testing.T) {
-	market := func(age time.Duration, bid, ask float64) igmarkets.LightStreamerTick {
-		return igmarkets.LightStreamerTick{Epic: epic, Time: noon.Add(-age), Bid: bid, Ask: ask}
+	market := func(age time.Duration, bid, ask float64) igmarkets.PriceTick {
+		return igmarkets.PriceTick{Epic: epic, Time: noon.Add(-age), Bid: bid, Ask: ask}
 	}
 	for _, age := range []time.Duration{0, 5 * time.Minute, -5 * time.Minute} {
 		got, err := toTick(market(age, 1.1, 1.3), noon)
 		assert.NoError(t.Fatalf, err)
 		assert.EqualStrings(t, epic+" 1.1 1.3 1.2", fmt.Sprint(got.Instrument, " ", got.Bid, " ", got.Ask, " ", got.Price()))
 	}
-	for _, wrong := range []igmarkets.LightStreamerTick{
+	for _, wrong := range []igmarkets.PriceTick{
 		market(5*time.Minute+1, 1, 1), market(-5*time.Minute-1, 1, 1), market(0, 0, 1), market(0, 1, 0), market(0, 2, 1),
 	} {
 		_, err := toTick(wrong, noon)

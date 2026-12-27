@@ -1,6 +1,5 @@
 cloud.google.com/go v0.118.0 h1:tvZe1mgqRxpiVa3XlIGMiPcEUbP1gNXELgD4y/IXmeQ=
 cloud.google.com/go v0.118.0/go.mod h1:zIt2pkedt/mo+DQjcT4/L3NDxzHPR29j5HcclNH+9PM=
-github.com/AMekss/assert v0.0.0-20190715092210-758496b7ede5/go.mod h1:ndu6zhP6rGulhQRgV/7IxIsKVNT3xW8eVDzL+6v52QA=
 github.com/AMekss/assert v0.0.0-20211108074654-c2d723ec709d h1:wBVFP8/pvlffyxmUwf+KmKB1CnWyZ/9vurKjRIXp4iY=
 github.com/AMekss/assert v0.0.0-20211108074654-c2d723ec709d/go.mod h1:ZjXfUgr+71K1e953c3JcOMtvGj7twYK4/922TMcHJ/A=
 github.com/alpacahq/alpaca-trade-api-go/v3 v3.11.0 h1:/0vS711toT6OZPEXi3LoXG6QBhfPTph9lnBvAloFKRk=
@@ -37,7 +36,6 @@ github.com/jinzhu/now v1.1.5 h1:/o9tlHleP7gOFmsnYNz3RGnqzefHA47wQpKrrdTIwXQ=
 github.com/jinzhu/now v1.1.5/go.mod h1:d3SSVoowX0Lcu0IBviAWJpolVfI5UJVZZ7cO71lE/z8=
 github.com/josharian/intern v1.0.0 h1:vlS4z54oSdjm0bgjRigI+G1HpF+tI+9rE5LLzOg8HmY=
 github.com/josharian/intern v1.0.0/go.mod h1:5DoeVV0s6jJacbCEi61lwdGj/aVlrQvzHFFd8Hwg//Y=
-github.com/lfritz/env v1.0.0/go.mod h1:/JdxpfISd4xqXGkZjPjRBuF8s2YVFjd2zko6xt9iF2w=
 github.com/mailru/easyjson v0.7.7 h1:UGYAvKxe3sBsEDzO8ZeWOSlIQfWFlxbzLZe7hwFURr0=
 github.com/mailru/easyjson v0.7.7/go.mod h1:xzfreul335JAWq5oZzymOObrkdz5UnU4kGfJJLY9Nlc=
 github.com/mattn/go-sqlite3 v1.14.48 h1:7XHIgl0a8HwOaiK4E47ozLkST78rR9+OtNGx27D/TFs=
@@ -51,11 +49,10 @@ github.com/preichenberger/go-coinbasepro/v2 v2.1.0/go.mod h1:tsiN/OFQ5FiE+T2i3r8
 github.com/shopspring/decimal v0.0.0-20180709203117-cd690d0c9e24/go.mod h1:M+9NzErvs504Cn4c5DxATwIqPbtswREoFCre64PpcG4=
 github.com/shopspring/decimal v1.4.0 h1:bxl37RwXBklmTi0C79JfXCEBD1cqqHt0bbgBAGFp81k=
 github.com/shopspring/decimal v1.4.0/go.mod h1:gawqmDU56v4yIKSwfBSFip1HdCCXN8/+DMd9qYNcwME=
-github.com/sirupsen/logrus v1.8.1/go.mod h1:yWOB1SBYBC5VeMP7gHvWumXLIWorT60ONWic61uBYv0=
 github.com/sklinkert/circularbuffer v0.0.0-20210106170632-b66327ee381c h1:N4U18L3a5ToHdLUCUGqF45Hv7+qAvycxKDtItWpboek=
 github.com/sklinkert/circularbuffer v0.0.0-20210106170632-b66327ee381c/go.mod h1:ViwyI0G7sVfpkiTND6Fq5M7wi2hANNtm4n3XtdlSZlQ=
-github.com/sklinkert/igmarkets v0.0.0-20211012140330-96568d0347d0 h1:13QaFgLizDJfWJMtL4PbHNtYRhpJhpPZsE8P0KoAnZk=
-github.com/sklinkert/igmarkets v0.0.0-20211012140330-96568d0347d0/go.mod h1:AS/o0HoHb+qXqQfcGvsxPTB+mA2gPx5bDyOszepVnyM=
+github.com/sklinkert/igmarkets v0.0.0-20261227094537-64cae14e3388 h1:r5G83bBPErZxtZF5HJyfPCQb5hmoCyGfG2CaZ0lezao=
+github.com/sklinkert/igmarkets v0.0.0-20261227094537-64cae14e3388/go.mod h1:NG4wf9W0WbiVt5ibw8EOXvxyLeaci9fH/FmlSSeQJeI=
 github.com/stretchr/objx v0.1.0/go.mod h1:HFkY916IF+rwdDfMAkV7OtwuqBVzrE8GR6GFx+wExME=
 github.com/stretchr/testify v1.2.2/go.mod h1:a8OnRcib4nhh0OaRAV+Yts87kKdq0PP7pXfy6kDkUVs=
 github.com/stretchr/testify v1.3.0/go.mod h1:M5WIy9Dh21IEIfnGCwXGc5bZfKNJtfHm1UVUgZn+9EI=
@@ -69,7 +66,6 @@ github.com/vmihailenco/tagparser/v2 v2.0.0 h1:y09buUbR+b5aycVFQs/g70pqKVZNBmxwAh
 github.com/vmihailenco/tagparser/v2 v2.0.0/go.mod h1:Wri+At7QHww0WTrCBeu4J6bNtoV6mEfg5OIWRZA9qds=
 golang.org/x/sync v0.25.0 h1:dJnifr0nMV8/SBnBvdo4eSGGnrc3O4FFx6IqvtLcmRs=
 golang.org/x/sync v0.25.0/go.mod h1:sUUOizhqBxiL6pEWpqNLUiaJn1ShEbZ6BBqskPbjZm0=
-golang.org/x/sys v0.0.0-20191026070338-33540a1f6037/go.mod h1:h1NjWce9XRLGQEsW7wpKNCjG9DtNlClVuFLEZdDNbEs=
 golang.org/x/text v0.45.0 h1:cld7bVBlRl50y3P0xk8sJHwwJGrV9w1Nl2dBJV9SHvs=
 golang.org/x/text v0.45.0/go.mod h1:HyjXI45nxFL2/k49Jgo8aVuS9htpab6JRFtRaNntmaU=
 gopkg.in/check.v1 v0.0.0-20161208181325-20d25e280405/go.mod h1:Co6ibVJAznAaIkqp8huTwlJQCZ016jof/cbN4VW5Yz0=
