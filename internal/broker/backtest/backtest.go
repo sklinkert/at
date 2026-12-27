@@ -1,20 +1,24 @@
 package backtest
 
 import (
-	"github.com/sklinkert/at/internal/broker"
-	"github.com/sklinkert/at/internal/paperwallet"
+	"iter"
 	"sync"
 	"time"
+
+	"github.com/sklinkert/at/internal/broker"
+	"github.com/sklinkert/at/internal/paperwallet"
+	"github.com/sklinkert/at/pkg/tick"
 )
 
 // Backtest contains all required data for running a backtesting.
 type Backtest struct {
-	instrument   string
-	periodFrom   time.Time
-	periodTo     time.Time
-	quotesSource QuotesSource
-	candlePeriod time.Duration
-	paperwallet  *paperwallet.Paperwallet
+	instrument    string
+	periodFrom    time.Time
+	periodTo      time.Time
+	quotesSource  QuotesSource
+	candlePeriod  time.Duration
+	paperwallet   *paperwallet.Paperwallet
+	recordedTicks iter.Seq2[tick.Tick, error]
 
 	// Price data sqlite file
 	priceDBFile           string
@@ -35,6 +39,13 @@ func WithPriceDBFile(dbFile string, candleDuration time.Duration) Option {
 func WithQuotesSource(quotesSource QuotesSource) Option {
 	return func(backtest *Backtest) {
 		backtest.quotesSource = quotesSource
+	}
+}
+
+// WithRecordedTicks replays prices that were recorded from a live broker.
+func WithRecordedTicks(ticks iter.Seq2[tick.Tick, error]) Option {
+	return func(backtest *Backtest) {
+		backtest.recordedTicks = ticks
 	}
 }
 

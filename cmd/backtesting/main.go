@@ -139,9 +139,17 @@ func main() {
 	periodFrom, periodTo := backtestPeriod(conf.yearFrom, conf.monthFrom, conf.yearTo, conf.monthTo)
 
 	var priceDBOption backtest.Option
+	var traderOptions []trader.Option
 	switch conf.priceSource {
 	case "COINBASE":
 		priceDBOption = backtest.WithQuotesSource(backtest.QuotesSourceCoinbase)
+	case "RECORDED":
+		ticks, warmUp, err := recordedPrices(ctx, conf.priceDBFile, conf.instrument, periodFrom, periodTo)
+		if err != nil {
+			fatal("cannot replay recorded prices", err)
+		}
+		priceDBOption = backtest.WithRecordedTicks(ticks)
+		traderOptions = append(traderOptions, trader.WithFeedStoredCandles(strategyBackend, warmUp))
 	default:
 		priceDBOption = backtest.WithQuotesSource(backtest.QuotesSourceSqlite)
 	}
@@ -165,13 +173,14 @@ func main() {
 	//graph = plotly.NewChart()
 	graph = amcharts.NewChart(conf.instrument)
 
-	tr := trader.New(ctx, conf.instrument, "",
+	traderOptions = append(traderOptions,
 		trader.WithBroker(brokerBackend),
 		trader.WithStrategy(strategyBackend),
 		trader.WithPersistPerformance(storage.NewPerformanceRepository(db)),
 		trader.WithCandleSubscription(graph),
 		trader.WithPositionSubscription(graph),
 	)
+	tr := trader.New(ctx, conf.instrument, "", traderOptions...)
 	if err := tr.Start(); err != nil {
 		fatal("failed to start trader", err)
 	}

@@ -53,6 +53,31 @@ func (b *Backtest) retrieveCandlesFromSQLite(receiver chan ohlc.OHLC) {
 }
 
 func (b *Backtest) ListenToPriceFeed(onTick func(tick.Tick)) {
+	process := func(currentTick tick.Tick) {
+		b.paperwallet.SetCurrenctPrice(currentTick)
+		onTick(currentTick)
+	}
+	if b.recordedTicks != nil {
+		b.replayTicks(process)
+	} else {
+		b.replayCandles(process)
+	}
+	b.paperwallet.CloseAllOpenPositions()
+	b.writeCSV()
+	b.paperwallet.PrintSummary()
+}
+
+func (b *Backtest) replayTicks(process func(tick.Tick)) {
+	for currentTick, err := range b.recordedTicks {
+		if err != nil {
+			slog.Error("Cannot read recorded prices, the backtest is incomplete", "error", err)
+			return
+		}
+		process(currentTick)
+	}
+}
+
+func (b *Backtest) replayCandles(process func(tick.Tick)) {
 	var c = make(chan ohlc.OHLC)
 
 	switch b.quotesSource {
@@ -66,11 +91,7 @@ func (b *Backtest) ListenToPriceFeed(onTick func(tick.Tick)) {
 
 	for candle := range c {
 		for _, currentTick := range candle.ToTicks() {
-			b.paperwallet.SetCurrenctPrice(currentTick)
-			onTick(currentTick)
+			process(currentTick)
 		}
 	}
-	b.paperwallet.CloseAllOpenPositions()
-	b.writeCSV()
-	b.paperwallet.PrintSummary()
 }

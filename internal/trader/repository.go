@@ -16,7 +16,7 @@ type CandleRepository interface {
 }
 
 type TickRepository interface {
-	Create(ctx context.Context, t tick.Tick) error
+	Create(ctx context.Context, ticks []tick.Tick) error
 }
 
 type PerformanceRepository interface {

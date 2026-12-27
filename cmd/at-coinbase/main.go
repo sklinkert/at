@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sklinkert/at/internal/broker/coinbase"
+	"github.com/sklinkert/at/internal/env"
 	"github.com/sklinkert/at/internal/paperwallet"
 	"github.com/sklinkert/at/internal/storage"
 	"github.com/sklinkert/at/internal/strategy/rsiadx"
@@ -36,20 +37,30 @@ func mustConnectDB() *gorm.DB {
 func main() {
 	ctx := context.Background()
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	var e env.Reader
+	recordPrices := e.Bool("RECORD_PRICES")
+	if err := e.Err(); err != nil {
+		fatal("env loading failed", err)
+	}
 	instrument := "BTC-USD"
 	candleDuration := time.Minute * 1
 	strategyBackend := rsiadx.New(instrument, candleDuration)
 	wallet := paperwallet.New()
 	brokerBackend := coinbase.New(instrument, wallet)
 
-	candles := storage.NewCandleRepository(mustConnectDB())
+	db := mustConnectDB()
+	candles := storage.NewCandleRepository(db)
 
-	tr := trader.New(ctx, instrument, "",
+	options := []trader.Option{
 		trader.WithBroker(brokerBackend),
 		trader.WithPersistCandleData(candles),
 		trader.WithStrategy(strategyBackend),
 		trader.WithFeedStoredCandles(strategyBackend, candles),
-	)
+	}
+	if recordPrices {
+		options = append(options, trader.WithPersistTickData(storage.NewTickRepository(db)))
+	}
+	tr := trader.New(ctx, instrument, "", options...)
 	if err := tr.Start(); err != nil {
 		fatal("failed to start trader", err)
 	}
