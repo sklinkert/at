@@ -1,9 +1,9 @@
 package trader
 
 import (
-	"github.com/AMekss/assert"
 	"github.com/shopspring/decimal"
 	"github.com/sklinkert/at/internal/broker"
+	"github.com/sklinkert/at/pkg/assert"
 	"testing"
 )
 

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/AMekss/assert"
 	"github.com/sklinkert/at/internal/broker"
+	"github.com/sklinkert/at/pkg/assert"
 )
 
 func TestPrintSummary_ListsOpenPositions(t *testing.T) {

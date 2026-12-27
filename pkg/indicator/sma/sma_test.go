@@ -1,8 +1,8 @@
 package sma
 
 import (
-	"github.com/AMekss/assert"
 	"github.com/shopspring/decimal"
+	"github.com/sklinkert/at/pkg/assert"
 	"github.com/sklinkert/at/pkg/ohlc"
 	"testing"
 	"time"

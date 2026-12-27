@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AMekss/assert"
 	"github.com/shopspring/decimal"
 	"github.com/sklinkert/at/internal/broker"
+	"github.com/sklinkert/at/pkg/assert"
 	"github.com/sklinkert/at/pkg/indicator/stochrsi"
 	"github.com/sklinkert/at/pkg/ohlc"
 )

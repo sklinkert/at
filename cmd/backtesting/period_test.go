@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AMekss/assert"
+	"github.com/sklinkert/at/pkg/assert"
 )
 
 func TestBacktestPeriod_EndsWithTheMonth(t *testing.T) {

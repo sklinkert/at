@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AMekss/assert"
 	"github.com/shopspring/decimal"
 	"github.com/sklinkert/at/internal/broker"
 	"github.com/sklinkert/at/internal/broker/backtest"
@@ -17,6 +16,7 @@ import (
 	"github.com/sklinkert/at/internal/strategy"
 	"github.com/sklinkert/at/internal/strategy/rsi"
 	"github.com/sklinkert/at/internal/trader"
+	"github.com/sklinkert/at/pkg/assert"
 	"github.com/sklinkert/at/pkg/ohlc"
 	"github.com/sklinkert/at/pkg/tick"
 	"gorm.io/driver/sqlite"

@@ -1,10 +1,10 @@
 package paperwallet
 
 import (
-	"github.com/AMekss/assert"
 	"github.com/go-test/deep"
 	"github.com/shopspring/decimal"
 	"github.com/sklinkert/at/internal/broker"
+	"github.com/sklinkert/at/pkg/assert"
 	"github.com/sklinkert/at/pkg/tick"
 	"testing"
 	"time"

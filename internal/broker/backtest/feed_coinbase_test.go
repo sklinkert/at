@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AMekss/assert"
 	"github.com/preichenberger/go-coinbasepro/v2"
+	"github.com/sklinkert/at/pkg/assert"
 	"github.com/sklinkert/at/pkg/ohlc"
 )
 
