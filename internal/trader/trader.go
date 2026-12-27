@@ -23,6 +23,7 @@ type Trader struct {
 	broker                    broker.Broker
 	strategy                  strategy.Strategy
 	tickRepository            TickRepository
+	tickRecorder              *tickRecorder
 	candleRepository          CandleRepository
 	performanceRepository     PerformanceRepository
 	today                     *ohlc.OHLC
@@ -86,7 +87,7 @@ func WithPositionSubscription(subscriber PositionSubscriber) Option {
 //	}
 //}
 
-// WithPersistTickData stores every received tick.
+// WithPersistTickData stores every valid tick, so that a backtest can replay it.
 func WithPersistTickData(ticks TickRepository) Option {
 	return func(trader *Trader) {
 		trader.tickRepository = ticks
@@ -180,12 +181,27 @@ func (tr *Trader) Start() error {
 	}
 	tr.running = true
 	tr.timezone = timezone
+	if tr.tickRepository != nil {
+		tr.tickRecorder = newTickRecorder(tr.ctx, tr.tickRepository)
+	}
 	tr.Unlock()
 
 	tr.clog.Info("Starting trader")
 	tr.broker.ListenToPriceFeed(tr.receiveTick)
+	tr.stopRecording()
 
 	return nil
+}
+
+func (tr *Trader) stopRecording() {
+	tr.Lock()
+	recorder := tr.tickRecorder
+	tr.tickRecorder = nil
+	tr.Unlock()
+
+	if recorder != nil {
+		recorder.close()
+	}
 }
 
 func (tr *Trader) Stop() error {
@@ -237,12 +253,6 @@ func (tr *Trader) getOpenPositions() ([]broker.Position, error) {
 	return positions, nil
 }
 
-func (tr *Trader) persistTick(t tick.Tick) {
-	if err := tr.tickRepository.Create(tr.ctx, t); err != nil {
-		slog.Error(fmt.Sprintf("Cannot persist tick: %+v", t), "error", err)
-	}
-}
-
 func (tr *Trader) persistCandle(candle ohlc.OHLC) {
 	if err := tr.candleRepository.Create(tr.ctx, candle); err != nil {
 		tr.clog.Error("Cannot persist candle", "error", err, "candle", candle.String())
@@ -257,9 +267,6 @@ func (tr *Trader) receiveTick(currentTick tick.Tick) {
 		return
 	}
 
-	if tr.tickRepository != nil {
-		go tr.persistTick(currentTick)
-	}
 	currentTick.Datetime = currentTick.Datetime.In(tr.timezone)
 
 	if err := currentTick.Validate(); err != nil {
@@ -267,6 +274,9 @@ func (tr *Trader) receiveTick(currentTick tick.Tick) {
 		return
 	}
 
+	if tr.tickRecorder != nil {
+		tr.tickRecorder.record(currentTick)
+	}
 	tr.processTodayCandle(currentTick)
 	tr.processTick(currentTick)
 }

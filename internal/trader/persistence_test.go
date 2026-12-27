@@ -67,8 +67,10 @@ func (r *fakeCandles) FindLatest(_ context.Context, instrument string, duration 
 
 type fakeTicks struct{ created chan tick.Tick }
 
-func (r *fakeTicks) Create(_ context.Context, t tick.Tick) error {
-	r.created <- t
+func (r *fakeTicks) Create(_ context.Context, ticks []tick.Tick) error {
+	for _, t := range ticks {
+		r.created <- t
+	}
 	return nil
 }
 

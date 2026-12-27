@@ -166,6 +166,26 @@ INSTRUMENT="AAPL" STRATEGY="rsi" CANDLE_DURATION="5m" \
 - Fractional shares work only for long orders without target and stop loss. Crypto is not supported.
 - Prices come from the IEX exchange, which is free. With a paid data plan, set `ALPACA_FEED="sip"` for all US exchanges.
 
+### Record and replay live prices
+
+Would a backtest have made the same trades as your live bot? Set `RECORD_PRICES=true` for any of the bots. It stores every price in the bot's database:
+
+```sh
+RECORD_PRICES=true go run ./cmd/at-coinbase
+```
+
+Then replay them with the same strategy and candle duration, and compare the trades:
+
+```sh
+PRICE_SOURCE="RECORDED" PRICE_DB_FILE="at-demo.db" INSTRUMENT="BTC-USD" STRATEGY="rsiadx" CANDLE_DURATION="1m" \
+YEAR_FROM=2026 YEAR_TO=2026 \
+  go run ./cmd/backtesting
+```
+
+- The strategy gets the same prices in the same order, and the same older candles to start with. Different trades come from the broker: other fill prices, fees, or rejected orders.
+- A bot forgets its current candles when it restarts, the replay does not. Compare sessions without a restart.
+- Busy markets need a lot of space, BTC-USD about 60 MB per day.
+
 To add another broker, implement the [`Broker`](internal/broker/broker.go) interface.
 
 ## Project layout

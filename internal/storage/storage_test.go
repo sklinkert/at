@@ -106,16 +106,61 @@ func TestCandleRepository_StoresUTC(t *testing.T) {
 	})
 }
 
-func TestTickRepository_Create(t *testing.T) {
+func TestCandleRepository_Before(t *testing.T) {
 	forEachDatabase(t, func(t *testing.T, db *gorm.DB) {
-		price := decimal.NewFromInt(100)
+		ctx, candles := context.Background(), NewCandleRepository(db)
+		for hour := range 4 {
+			assert.NoError(t.Fatalf, candles.Create(ctx, newCandle("BTC", noon.Add(time.Duration(hour)*time.Hour), time.Hour, int64(hour))))
+		}
 
-		assert.NoError(t.Fatalf, NewTickRepository(db).Create(context.Background(), tick.New("BTC", noon, price, price)))
+		latest, err := candles.Before(noon.Add(2*time.Hour).In(time.FixedZone("UTC+5", 5*60*60))).FindLatest(ctx, "BTC", time.Hour, 2)
+		assert.NoError(t.Fatalf, err)
+		assert.EqualInt(t.Fatalf, 2, len(latest))
+		assert.EqualStrings(t, "1 2", latest[0].Close.String()+" "+latest[1].Close.String())
+	})
+}
 
-		var stored tick.Tick
-		assert.NoError(t.Fatalf, db.First(&stored).Error)
-		assert.EqualStrings(t, "BTC", stored.Instrument)
-		assert.EqualStrings(t, "100", stored.Bid.String())
+func TestTickRepository_FindKeepsTheOrder(t *testing.T) {
+	forEachDatabase(t, func(t *testing.T, db *gorm.DB) {
+		ctx, ticks := context.Background(), NewTickRepository(db)
+		ticks.pageSize = 2
+		at := func(instrument string, offset time.Duration, price float64) tick.Tick {
+			bid := decimal.NewFromFloat(price)
+			datetime := noon.Add(offset).In(time.FixedZone("UTC+2", 2*60*60))
+			return tick.New(instrument, datetime, bid, bid.Add(decimal.New(2, -5)))
+		}
+		assert.NoError(t.Fatalf, ticks.Create(ctx, []tick.Tick{
+			at("EURUSD", -time.Microsecond, 1), // before the period
+			at("EURUSD", 0, 1.21345), at("EURUSD", 0, 1.21343), at("GBPUSD", 0, 1.3), at("EURUSD", 0, 1.21344),
+		}))
+		assert.NoError(t.Fatalf, ticks.Create(ctx, []tick.Tick{
+			at("EURUSD", 1500*time.Microsecond, 1.21346), at("EURUSD", time.Hour, 1.21347),
+			at("EURUSD", time.Hour+time.Microsecond, 1), // after the period
+		}))
+
+		var got []string
+		for found, err := range ticks.Find(ctx, "EURUSD", noon, noon.Add(time.Hour)) {
+			assert.NoError(t.Fatalf, err)
+			got = append(got, found.Datetime.Format("15:04:05.999999 ")+found.Bid.String()+" "+found.Price().String())
+		}
+		assert.EqualStrings(t, "12:00:00 1.21345 1.21346, 12:00:00 1.21343 1.21344, 12:00:00 1.21344 1.21345, "+
+			"12:00:00.0015 1.21346 1.21347, 13:00:00 1.21347 1.21348", strings.Join(got, ", "))
+
+		for range ticks.Find(ctx, "EURUSD", noon, noon.Add(time.Hour)) {
+			break
+		}
+	})
+}
+
+func TestTickRepository_FindReportsErrors(t *testing.T) {
+	forEachDatabase(t, func(t *testing.T, db *gorm.DB) {
+		assert.NoError(t.Fatalf, db.Migrator().DropTable(&tick.Tick{}))
+		var errs int
+		for _, err := range NewTickRepository(db).Find(context.Background(), "EURUSD", noon, noon) {
+			assert.True(t, err != nil)
+			errs++
+		}
+		assert.EqualInt(t, 1, errs)
 	})
 }
 

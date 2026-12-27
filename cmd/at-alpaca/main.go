@@ -39,6 +39,7 @@ func run() error {
 	strategyName := e.String("STRATEGY", strategy.NameRSI)
 	duration := e.String("CANDLE_DURATION", "60m")
 	dbFile := e.String("DB_FILE", "at-alpaca.db")
+	recordPrices := e.Bool("RECORD_PRICES")
 	config := alpaca.Config{
 		APIKey:    e.RequiredString("APCA_API_KEY_ID"),
 		APISecret: e.RequiredString("APCA_API_SECRET_KEY"),
@@ -78,13 +79,17 @@ func run() error {
 	}
 	candles := storage.NewCandleRepository(db)
 
-	tr := trader.New(ctx, instrument, "",
+	options := []trader.Option{
 		trader.WithBroker(broker),
 		trader.WithPersistCandleData(candles),
 		trader.WithStrategy(selected),
 		trader.WithFeedStoredCandles(selected, candles),
 		trader.WithCurrencyCode("USD"),
-	)
+	}
+	if recordPrices {
+		options = append(options, trader.WithPersistTickData(storage.NewTickRepository(db)))
+	}
+	tr := trader.New(ctx, instrument, "", options...)
 	if err := tr.Start(); err != nil {
 		return err
 	}

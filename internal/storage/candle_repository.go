@@ -13,11 +13,17 @@ import (
 var _ trader.CandleRepository = (*CandleRepository)(nil)
 
 type CandleRepository struct {
-	db *gorm.DB
+	db     *gorm.DB
+	before time.Time
 }
 
 func NewCandleRepository(db *gorm.DB) *CandleRepository {
 	return &CandleRepository{db: db}
+}
+
+// Before returns a repository that finds only candles that had ended at the given time.
+func (r *CandleRepository) Before(t time.Time) *CandleRepository {
+	return &CandleRepository{db: r.db, before: t.UTC()}
 }
 
 func (r *CandleRepository) Create(ctx context.Context, candle ohlc.OHLC) error {
@@ -28,8 +34,11 @@ func (r *CandleRepository) Create(ctx context.Context, candle ohlc.OHLC) error {
 
 func (r *CandleRepository) FindLatest(ctx context.Context, instrument string, duration time.Duration, limit int) ([]ohlc.OHLC, error) {
 	var candles []ohlc.OHLC
-	err := r.db.WithContext(ctx).
-		Where("instrument = ? AND duration = ?", instrument, duration).
+	query := r.db.WithContext(ctx).Where("instrument = ? AND duration = ?", instrument, duration)
+	if !r.before.IsZero() {
+		query = query.Where("\"end\" <= ?", r.before)
+	}
+	err := query.
 		Order("\"end\" DESC").
 		Limit(limit).
 		Find(&candles).Error

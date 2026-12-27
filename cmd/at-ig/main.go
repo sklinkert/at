@@ -39,6 +39,7 @@ var conf struct {
 	gatherPerformanceData bool
 	instrument            string
 	debug                 bool
+	recordPrices          bool
 	dbHost                string
 	dbUser                string
 	dbPassword            string
@@ -85,6 +86,7 @@ func main() {
 	var err error
 	var e env.Reader
 	conf.debug = e.Bool("DEBUG")
+	conf.recordPrices = e.Bool("RECORD_PRICES")
 	conf.gatherPerformanceData = e.Bool("PERFORMANCE_DATA")
 	conf.priceDBFile = e.String("PRICE_DB_FILE", "/data/EURUSD/db")
 	conf.instrument = e.String("INSTRUMENT", "CS.D.EURUSD.MINI.IP")
@@ -147,15 +149,20 @@ func main() {
 		fatal("ig.New() failed", err)
 	}
 
-	candles := storage.NewCandleRepository(mustConnectDB())
+	db := mustConnectDB()
+	candles := storage.NewCandleRepository(db)
 
-	tr := trader.New(ctx, conf.instrument, GitRev,
+	options := []trader.Option{
 		trader.WithBroker(brokerBackend),
 		trader.WithPersistCandleData(candles),
 		trader.WithStrategy(strategyBackend),
 		trader.WithFeedStoredCandles(strategyBackend, candles),
 		trader.WithCurrencyCode(conf.currencyCode),
-	)
+	}
+	if conf.recordPrices {
+		options = append(options, trader.WithPersistTickData(storage.NewTickRepository(db)))
+	}
+	tr := trader.New(ctx, conf.instrument, GitRev, options...)
 	if err := tr.Start(); err != nil {
 		fatal("failed to start trader", err)
 	}
