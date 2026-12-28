@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/alpacahq/alpaca-trade-api-go/v3 v3.11.0
-	github.com/coder/websocket v1.8.12
+	github.com/coder/websocket v1.8.17
 	github.com/falzm/golang-ring v0.0.0-20171129155418-0d0f97841b7d
 	github.com/go-test/deep v1.2.0
 	github.com/google/uuid v1.6.0
