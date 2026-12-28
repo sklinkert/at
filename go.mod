@@ -6,7 +6,7 @@ require (
 	github.com/alpacahq/alpaca-trade-api-go/v3 v3.11.0
 	github.com/coder/websocket v1.8.12
 	github.com/falzm/golang-ring v0.0.0-20171129155418-0d0f97841b7d
-	github.com/go-test/deep v1.1.0
+	github.com/go-test/deep v1.2.0
 	github.com/google/uuid v1.6.0
 	github.com/gorilla/websocket v1.5.3
 	github.com/jinzhu/copier v0.4.0
