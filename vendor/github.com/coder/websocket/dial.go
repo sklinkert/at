@@ -1,5 +1,4 @@
 //go:build !js
-// +build !js
 
 package websocket
 
@@ -9,6 +8,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -48,6 +48,22 @@ type DialOptions struct {
 	// Defaults to 512 bytes for CompressionNoContextTakeover and 128 bytes
 	// for CompressionContextTakeover.
 	CompressionThreshold int
+
+	// OnPingReceived is an optional callback invoked synchronously when a ping frame is received.
+	//
+	// The payload contains the application data of the ping frame.
+	// If the callback returns false, the subsequent pong frame will not be sent.
+	// To avoid blocking, any expensive processing should be performed asynchronously using a goroutine.
+	OnPingReceived func(ctx context.Context, payload []byte) bool
+
+	// OnPongReceived is an optional callback invoked synchronously when a pong frame is received.
+	//
+	// The payload contains the application data of the pong frame.
+	// To avoid blocking, any expensive processing should be performed asynchronously using a goroutine.
+	//
+	// Unlike OnPingReceived, this callback does not return a value because a pong frame
+	// is a response to a ping and does not trigger any further frame transmission.
+	OnPongReceived func(ctx context.Context, payload []byte)
 }
 
 func (opts *DialOptions) cloneWithDefaults(ctx context.Context) (context.Context, context.CancelFunc, *DialOptions) {
@@ -94,8 +110,16 @@ func (opts *DialOptions) cloneWithDefaults(ctx context.Context) (context.Context
 // The response is the WebSocket handshake response from the server.
 // You never need to close resp.Body yourself.
 //
-// If an error occurs, the returned response may be non nil.
-// However, you can only read the first 1024 bytes of the body.
+// If an error occurs, the returned response may be non nil. After a 101
+// response, resp.Body is empty, because its bytes belong to the upgraded
+// connection. For any other status, resp.Body holds at most the first
+// 1024 bytes of the body.
+//
+// The error matches ErrBadStatus when the final response that
+// DialOptions.HTTPClient returns has a status other than 101 Switching
+// Protocols, and resp is then non nil. If HTTPClient.CheckRedirect returns
+// an error other than http.ErrUseLastResponse, the error does not match
+// ErrBadStatus and resp is nil.
 //
 // This function requires at least Go 1.12 as it uses a new feature
 // in net/http to perform WebSocket handshakes.
@@ -133,6 +157,15 @@ func dial(ctx context.Context, urls string, opts *DialOptions, rand io.Reader) (
 	resp.Body = nil
 	defer func() {
 		if err != nil {
+			if resp.StatusCode == http.StatusSwitchingProtocols {
+				// The body is the upgraded connection, not an HTTP body, and
+				// reading it stalls until the timer below fires unless the
+				// server closes it or sends 1024 bytes.
+				respBody.Close()
+				resp.Body = http.NoBody
+				return
+			}
+
 			// We read a bit of the body for easier debugging.
 			r := io.LimitReader(respBody, 1024)
 
@@ -163,6 +196,8 @@ func dial(ctx context.Context, urls string, opts *DialOptions, rand io.Reader) (
 		client:         true,
 		copts:          copts,
 		flateThreshold: opts.CompressionThreshold,
+		onPingReceived: opts.OnPingReceived,
+		onPongReceived: opts.OnPongReceived,
 		br:             getBufioReader(rwc),
 		bw:             getBufioWriter(rwc),
 	}), resp, nil
@@ -224,7 +259,7 @@ func secWebSocketKey(rr io.Reader) (string, error) {
 
 func verifyServerResponse(opts *DialOptions, copts *compressionOptions, secWebSocketKey string, resp *http.Response) (*compressionOptions, error) {
 	if resp.StatusCode != http.StatusSwitchingProtocols {
-		return nil, fmt.Errorf("expected handshake response status code %v but got %v", http.StatusSwitchingProtocols, resp.StatusCode)
+		return nil, badStatusError{statusCode: resp.StatusCode}
 	}
 
 	if !headerContainsTokenIgnoreCase(resp.Header, "Connection", "Upgrade") {
@@ -250,6 +285,21 @@ func verifyServerResponse(opts *DialOptions, copts *compressionOptions, secWebSo
 	return verifyServerExtensions(copts, resp.Header)
 }
 
+// badStatusError keeps the Dial error text unchanged, because callers match
+// on that text. It matches ErrBadStatus through Is instead of Unwrap, so code
+// that unwraps to the innermost error still gets that text.
+type badStatusError struct {
+	statusCode int
+}
+
+func (e badStatusError) Error() string {
+	return fmt.Sprintf("expected handshake response status code %v but got %v", http.StatusSwitchingProtocols, e.statusCode)
+}
+
+func (badStatusError) Is(target error) bool {
+	return target == ErrBadStatus
+}
+
 func verifySubprotocol(subprotos []string, resp *http.Response) error {
 	proto := resp.Header.Get("Sec-WebSocket-Protocol")
 	if proto == "" {
@@ -266,20 +316,23 @@ func verifySubprotocol(subprotos []string, resp *http.Response) error {
 }
 
 func verifyServerExtensions(copts *compressionOptions, h http.Header) (*compressionOptions, error) {
-	exts := websocketExtensions(h)
-	if len(exts) == 0 {
-		return nil, nil
+	var ext websocketExtension
+	found := false
+	for e := range websocketExtensions(h) {
+		if found || copts == nil || e.name != "permessage-deflate" {
+			return nil, errors.New("WebSocket protcol violation: unsupported extensions from server")
+		}
+		ext = e
+		found = true
 	}
-
-	ext := exts[0]
-	if ext.name != "permessage-deflate" || len(exts) > 1 || copts == nil {
-		return nil, fmt.Errorf("WebSocket protcol violation: unsupported extensions from server: %+v", exts[1:])
+	if !found {
+		return nil, nil
 	}
 
 	_copts := *copts
 	copts = &_copts
 
-	for _, p := range ext.params {
+	for p := range ext.params() {
 		switch p {
 		case "client_no_context_takeover":
 			copts.clientNoContextTakeover = true
@@ -311,6 +364,7 @@ func getBufioReader(r io.Reader) *bufio.Reader {
 }
 
 func putBufioReader(br *bufio.Reader) {
+	br.Reset(nil)
 	bufioReaderPool.Put(br)
 }
 
@@ -326,5 +380,6 @@ func getBufioWriter(w io.Writer) *bufio.Writer {
 }
 
 func putBufioWriter(bw *bufio.Writer) {
+	bw.Reset(nil)
 	bufioWriterPool.Put(bw)
 }

@@ -8,14 +8,13 @@ cloud.google.com/go/civil
 github.com/alpacahq/alpaca-trade-api-go/v3/alpaca
 github.com/alpacahq/alpaca-trade-api-go/v3/marketdata
 github.com/alpacahq/alpaca-trade-api-go/v3/marketdata/stream
-# github.com/coder/websocket v1.8.12
-## explicit; go 1.19
+# github.com/coder/websocket v1.8.17
+## explicit; go 1.26
 github.com/coder/websocket
 github.com/coder/websocket/internal/bpool
 github.com/coder/websocket/internal/errd
 github.com/coder/websocket/internal/util
 github.com/coder/websocket/internal/wsjs
-github.com/coder/websocket/internal/xsync
 # github.com/falzm/golang-ring v0.0.0-20171129155418-0d0f97841b7d
 ## explicit
 github.com/falzm/golang-ring

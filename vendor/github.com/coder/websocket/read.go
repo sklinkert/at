@@ -1,5 +1,4 @@
 //go:build !js
-// +build !js
 
 package websocket
 
@@ -11,11 +10,11 @@ import (
 	"io"
 	"net"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket/internal/errd"
 	"github.com/coder/websocket/internal/util"
-	"github.com/coder/websocket/internal/xsync"
 )
 
 // Reader reads from the connection until there is a WebSocket
@@ -31,7 +30,7 @@ import (
 //
 // If you need a separate timeout on the Reader call and the Read itself,
 // use time.AfterFunc to cancel the context passed in.
-// See https://github.com/nhooyr/websocket/issues/87#issue-451703332
+// See https://github.com/coder/websocket/issues/87#issue-451703332
 // Most users should not need this.
 func (c *Conn) Reader(ctx context.Context) (MessageType, io.Reader, error) {
 	return c.reader(ctx)
@@ -91,7 +90,8 @@ func (c *Conn) CloseRead(ctx context.Context) context.Context {
 //
 // By default, the connection has a message read limit of 32768 bytes.
 //
-// When the limit is hit, the connection will be closed with StatusMessageTooBig.
+// When the limit is hit, reads return an error wrapping ErrMessageTooBig and
+// the connection is closed with StatusMessageTooBig.
 //
 // Set to -1 to disable.
 func (c *Conn) SetReadLimit(n int64) {
@@ -142,6 +142,7 @@ func (mr *msgReader) putFlateReader() {
 		putFlateReader(mr.flateReader)
 		mr.flateReader = nil
 	}
+	mr.limitReader.r = mr.readFunc
 }
 
 func (mr *msgReader) close() {
@@ -153,6 +154,7 @@ func (mr *msgReader) close() {
 	}
 	if mr.flateBufio != nil {
 		putBufioReader(mr.flateBufio)
+		mr.flateBufio = nil
 	}
 
 	if mr.c.client {
@@ -189,7 +191,7 @@ func (c *Conn) readLoop(ctx context.Context) (header, error) {
 
 		if h.rsv1 && c.readRSV1Illegal(h) || h.rsv2 || h.rsv3 {
 			err := fmt.Errorf("received header with unexpected rsv bits set: %v:%v:%v", h.rsv1, h.rsv2, h.rsv3)
-			c.writeError(StatusProtocolError, err)
+			c.queueWriteError(StatusProtocolError, err)
 			return header{}, err
 		}
 
@@ -211,78 +213,92 @@ func (c *Conn) readLoop(ctx context.Context) (header, error) {
 			return h, nil
 		default:
 			err := fmt.Errorf("received unknown opcode %v", h.opcode)
-			c.writeError(StatusProtocolError, err)
+			c.queueWriteError(StatusProtocolError, err)
 			return header{}, err
 		}
 	}
 }
 
-func (c *Conn) readFrameHeader(ctx context.Context) (header, error) {
+// prepareRead sets the read timeout and checks whether the connection is closed.
+func (c *Conn) prepareRead(ctx context.Context) (bool, error) {
 	select {
 	case <-c.closed:
-		return header{}, net.ErrClosed
-	case c.readTimeout <- ctx:
+		return false, net.ErrClosed
+	default:
 	}
+	timeoutSet := c.setupReadTimeout(ctx)
+
+	c.closeStateMu.Lock()
+	closeReceivedErr := c.closeReceivedErr
+	c.closeStateMu.Unlock()
+	if closeReceivedErr != nil {
+		if timeoutSet {
+			c.clearReadTimeout()
+		}
+		return false, closeReceivedErr
+	}
+
+	return timeoutSet, nil
+}
+
+// finishRead clears the read timeout and reports whether the connection or
+// operation context ended while the read was in progress.
+func (c *Conn) finishRead(ctx context.Context, err *error, timeoutSet bool) {
+	if timeoutSet {
+		c.clearReadTimeout()
+	}
+	select {
+	case <-c.closed:
+		if *err != nil {
+			*err = net.ErrClosed
+		}
+	default:
+	}
+	if *err != nil && ctx.Err() != nil {
+		*err = ctx.Err()
+	}
+}
+
+func (c *Conn) readFrameHeader(ctx context.Context) (_ header, err error) {
+	timeoutSet, err := c.prepareRead(ctx)
+	if err != nil {
+		return header{}, err
+	}
+	defer c.finishRead(ctx, &err, timeoutSet)
 
 	h, err := readFrameHeader(c.br, c.readHeaderBuf[:])
 	if err != nil {
-		select {
-		case <-c.closed:
-			return header{}, net.ErrClosed
-		case <-ctx.Done():
-			return header{}, ctx.Err()
-		default:
-			return header{}, err
-		}
-	}
-
-	select {
-	case <-c.closed:
-		return header{}, net.ErrClosed
-	case c.readTimeout <- context.Background():
+		return header{}, err
 	}
 
 	return h, nil
 }
 
-func (c *Conn) readFramePayload(ctx context.Context, p []byte) (int, error) {
-	select {
-	case <-c.closed:
-		return 0, net.ErrClosed
-	case c.readTimeout <- ctx:
+func (c *Conn) readFramePayload(ctx context.Context, p []byte) (_ int, err error) {
+	timeoutSet, err := c.prepareRead(ctx)
+	if err != nil {
+		return 0, err
 	}
+	defer c.finishRead(ctx, &err, timeoutSet)
 
 	n, err := io.ReadFull(c.br, p)
 	if err != nil {
-		select {
-		case <-c.closed:
-			return n, net.ErrClosed
-		case <-ctx.Done():
-			return n, ctx.Err()
-		default:
-			return n, fmt.Errorf("failed to read frame payload: %w", err)
-		}
+		return n, fmt.Errorf("failed to read frame payload: %w", err)
 	}
 
-	select {
-	case <-c.closed:
-		return n, net.ErrClosed
-	case c.readTimeout <- context.Background():
-	}
-
-	return n, err
+	return n, nil
 }
 
 func (c *Conn) handleControl(ctx context.Context, h header) (err error) {
 	if h.payloadLength < 0 || h.payloadLength > maxControlPayload {
 		err := fmt.Errorf("received control frame payload with invalid length: %d", h.payloadLength)
-		c.writeError(StatusProtocolError, err)
+		c.queueWriteError(StatusProtocolError, err)
 		return err
 	}
 
 	if !h.fin {
 		err := errors.New("received fragmented control frame")
-		c.writeError(StatusProtocolError, err)
+		c.queueWriteError(StatusProtocolError, err)
 		return err
 	}
 
@@ -301,8 +317,16 @@ func (c *Conn) handleControl(ctx context.Context, h header) (err error) {
 
 	switch h.opcode {
 	case opPing:
+		if c.onPingReceived != nil {
+			if !c.onPingReceived(ctx, b) {
+				return nil
+			}
+		}
 		return c.writeControl(ctx, opPong, b)
 	case opPong:
+		if c.onPongReceived != nil {
+			c.onPongReceived(ctx, b)
+		}
 		c.activePingsMu.Lock()
 		pong, ok := c.activePings[string(b)]
 		c.activePingsMu.Unlock()
@@ -320,25 +344,72 @@ func (c *Conn) handleControl(ctx context.Context, h header) (err error) {
 	ce, err := parseClosePayload(b)
 	if err != nil {
 		err = fmt.Errorf("received invalid close payload: %w", err)
-		c.writeError(StatusProtocolError, err)
+		c.queueWriteError(StatusProtocolError, err)
 		return err
 	}
 
 	err = fmt.Errorf("received close frame: %w", ce)
-	c.writeClose(ce.Code, ce.Reason)
-	c.readMu.unlock()
-	c.close()
+	c.closeStateMu.Lock()
+	c.closeReceivedErr = err
+	c.closeStateMu.Unlock()
+
+	c.queueClose(ce, true)
 	return err
+}
+
+type pendingReadClose struct {
+	active    bool
+	ce        CloseError
+	closeConn bool
+}
+
+func newCloseError(code StatusCode, err error) CloseError {
+	// Discard any truncation error because callers return err separately.
+	ce, _ := wireCloseError(code, err.Error())
+	return ce
+}
+
+func (c *Conn) queueClose(ce CloseError, closeConn bool) {
+	c.pendingClose = pendingReadClose{
+		active:    true,
+		ce:        ce,
+		closeConn: closeConn,
+	}
+}
+
+func (c *Conn) queueWriteError(code StatusCode, err error) {
+	c.queueClose(newCloseError(code, err), false)
+}
+
+func (c *Conn) lockRead(ctx context.Context) error {
+	return c.readMu.lock(ctx)
+}
+
+// unlockRead releases readMu before running any pending close, since c.close
+// acquires readMu via forceLock.
+func (c *Conn) unlockRead() {
+	if !c.pendingClose.active {
+		c.readMu.unlock()
+		return
+	}
+	pending := c.pendingClose
+	c.pendingClose = pendingReadClose{}
+	c.readMu.unlock()
+
+	_ = c.writeClose(pending.ce)
+	if pending.closeConn && !c.casClosing() {
+		_ = c.close()
+	}
 }
 
 func (c *Conn) reader(ctx context.Context) (_ MessageType, _ io.Reader, err error) {
 	defer errd.Wrap(&err, "failed to get reader")
 
-	err = c.readMu.lock(ctx)
+	err = c.lockRead(ctx)
 	if err != nil {
 		return 0, nil, err
 	}
-	defer c.readMu.unlock()
+	defer c.unlockRead()
 
 	if !c.msgReader.fin {
 		return 0, nil, errors.New("previous message not read to completion")
@@ -351,7 +422,7 @@ func (c *Conn) reader(ctx context.Context) (_ MessageType, _ io.Reader, err erro
 
 	if h.opcode == opContinuation {
 		err := errors.New("received continuation frame without text or binary frame")
-		c.writeError(StatusProtocolError, err)
+		c.queueWriteError(StatusProtocolError, err)
 		return 0, nil, err
 	}
 
@@ -372,6 +443,7 @@ type msgReader struct {
 	dict        *slidingWindow
 
 	fin           bool
+	eof           bool
 	payloadLength int64
 	maskKey       uint32
 
@@ -382,6 +454,7 @@ type msgReader struct {
 func (mr *msgReader) reset(ctx context.Context, h header) {
 	mr.ctx = ctx
 	mr.flate = h.rsv1
+	mr.eof = false
 	mr.limitReader.reset(mr.readFunc)
 
 	if mr.flate {
@@ -398,11 +471,15 @@ func (mr *msgReader) setFrame(h header) {
 }
 
 func (mr *msgReader) Read(p []byte) (n int, err error) {
-	err = mr.c.readMu.lock(mr.ctx)
+	err = mr.c.lockRead(mr.ctx)
 	if err != nil {
 		return 0, fmt.Errorf("failed to read: %w", err)
 	}
-	defer mr.c.readMu.unlock()
+	defer mr.c.unlockRead()
+
+	if mr.eof {
+		return 0, io.EOF
+	}
 
 	n, err = mr.limitReader.Read(p)
 	if mr.flate && mr.flateContextTakeover() {
@@ -411,6 +488,7 @@ func (mr *msgReader) Read(p []byte) (n int, err error) {
 	}
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) && mr.fin && mr.flate {
 		mr.putFlateReader()
+		mr.eof = true
 		return n, io.EOF
 	}
 	if err != nil {
@@ -435,7 +513,7 @@ func (mr *msgReader) read(p []byte) (int, error) {
 			}
 			if h.opcode != opContinuation {
 				err := errors.New("received new data message without finishing the previous message")
-				mr.c.writeError(StatusProtocolError, err)
+				mr.c.queueWriteError(StatusProtocolError, err)
 				return 0, err
 			}
 			mr.setFrame(h)
@@ -465,7 +543,7 @@ func (mr *msgReader) read(p []byte) (int, error) {
 type limitReader struct {
 	c     *Conn
 	r     io.Reader
-	limit xsync.Int64
+	limit atomic.Int64
 	n     int64
 }
 
@@ -489,9 +567,9 @@ func (lr *limitReader) Read(p []byte) (int, error) {
 	}
 
 	if lr.n == 0 {
-		err := fmt.Errorf("read limited at %v bytes", lr.limit.Load())
-		lr.c.writeError(StatusMessageTooBig, err)
-		return 0, err
+		reason := fmt.Errorf("read limited at %d bytes", lr.limit.Load())
+		lr.c.queueWriteError(StatusMessageTooBig, reason)
+		return 0, fmt.Errorf("%w: %v", ErrMessageTooBig, reason)
 	}
 
 	if int64(len(p)) > lr.n {
