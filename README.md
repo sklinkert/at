@@ -186,6 +186,7 @@ INSTRUMENT="AAPL" STRATEGY="rsi" CANDLE_DURATION="5m" IB_DELAYED_PRICES=true \
 - `INSTRUMENT` is a stock (`AAPL`) or a currency pair (`EUR.USD`). For stocks outside the US, set `IB_CURRENCY` and `IB_PRIMARY_EXCHANGE`.
 - Live prices need a market data subscription. `IB_DELAYED_PRICES=true` works without one, but is only good for tests.
 - Target and stop loss are stored at Interactive Brokers, so they also work while the program is not running.
+- If Interactive Brokers rejects the target or stop loss of a new order, the program closes the position at once.
 - Trades are kept in `at-ib-<account>-<instrument>.json`, because the IB Gateway only reports the executions of the current day. Keep this file. If a trade cannot be explained after a restart, the program stops instead of guessing.
 - Every running bot needs its own `IB_CLIENT_ID`, and has to keep it.
 - Only whole shares, no futures and no options. Only positions opened by this program are managed.

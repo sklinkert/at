@@ -37,6 +37,8 @@ type server struct {
 	keepCanceled   bool             // canceling has no effect
 	fillMarket     bool             // market orders are filled at once, for 100
 	latePositions  bool             // positions are reported after the executions
+	onStop         func()           // called after a stop loss was accepted
+	cancelRequests []int64
 	connects       int
 	priceRequests  []int64
 	marketDataType int64

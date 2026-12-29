@@ -43,10 +43,30 @@ func (b *Broker) Buy(order broker.Order) (string, error) {
 	}
 
 	if err := b.place(t, requests); err != nil {
-		b.cancel(t, roleOpen, roleTarget, roleStop)
-		return "", err
+		return "", errors.Join(err, b.abandon(t))
 	}
 	return t.Reference, nil
+}
+
+// abandon ends a trade if IB did not accept all of its orders. A position must not stay open
+// with only a part of them, so whatever has been bought is sold again.
+func (b *Broker) abandon(t *trade) error {
+	b.cancel(t, roleOpen) // the stop loss stays until it is clear that nothing was bought
+	if !b.waitFor(b.orderTimeout, func() bool { return !t.isPending(roleOpen) }) {
+		return fmt.Errorf("trade %s may still be opened, its target and stop loss stay active", t.Reference)
+	}
+	b.mu.Lock()
+	isOpen := t.isOpen()
+	b.mu.Unlock()
+	if !isOpen {
+		b.cancel(t, roleTarget, roleStop)
+		return nil
+	}
+	slog.Error("Closing a position without all of its orders", "Reference", t.Reference)
+	if err := b.Sell(broker.Position{Reference: t.Reference}); err != nil {
+		return fmt.Errorf("position %s is open without all of its orders: %w", t.Reference, err)
+	}
+	return nil
 }
 
 // checkOrder prevents that an order reduces a position instead of opening one, because IB
