@@ -32,9 +32,13 @@ func (s *server) PlaceOrder(id int64, _ *ibapi.Contract, order *ibapi.Order) {
 			s.fill(other, other.TotalQuantity.Float(), 100)
 		}
 	}
+	if s.onStop != nil && order.OrderType == "STP" {
+		s.onStop()
+	}
 }
 
 func (s *server) CancelOrder(id int64, _ ibapi.OrderCancel) {
+	s.cancelRequests = append(s.cancelRequests, id)
 	for _, order := range s.orders {
 		if !s.keepCanceled && (order.OrderID == id || order.ParentID == id && order.filled == 0 && s.byID(id).filled == 0) && order.status == "PreSubmitted" {
 			order.status = "Cancelled"

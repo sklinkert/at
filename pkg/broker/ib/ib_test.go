@@ -175,14 +175,50 @@ func TestBuy_RejectedOrders(t *testing.T) {
 	assert.ErrorIncludesMessage(t, "no answer", err)
 }
 
-func TestBuy_KeepsTrackOfAPositionWithARejectedTarget(t *testing.T) {
+func TestBuy_ClosesAPositionWithoutAllOrders(t *testing.T) {
+	for direction, wantAction := range map[broker.BuyDirection]string{long: "SELL", short: "BUY"} {
+		b, s := newTestBroker(t)
+		s.latePositions = true
+		s.rejections["LMT"] = 110
+		_, err := b.Buy(marketOrder(direction, 2, 110, 90)) // the stop loss starts the entry
+		assert.ErrorIncludesMessage(t, "rejected by the test (110)", err)
+		assert.EqualStrings(t, "0 orders, 0 open, 1 closed", counts(b))
+		assert.EqualStrings(t, wantAction+" 2", s.last(t, "MKT").Action+" "+s.last(t, "MKT").TotalQuantity.String())
+		assert.EqualStrings(t, "Cancelled", s.last(t, "STP").status)
+	}
+}
+
+func TestBuy_ClosesAPartlyFilledPositionWithoutAllOrders(t *testing.T) {
+	b, s := newTestBroker(t)
+	s.fillMarket = false
+	s.rejections["LMT"] = 110
+	s.onStop = func() {
+		s.fill(s.orders[0], 1, 100)
+		s.fillMarket = true
+	}
+	_, err := b.Buy(marketOrder(long, 3, 110, 90))
+	assert.ErrorIncludesMessage(t, "rejected by the test (110)", err)
+	assert.EqualStrings(t, "0 orders, 0 open, 1 closed", counts(b))
+	assert.EqualStrings(t, "1", s.last(t, "MKT").TotalQuantity.String())
+}
+
+func TestBuy_KeepsTheStopLossIfTheEntryCannotBeCanceled(t *testing.T) {
+	b, s := newTestBroker(t)
+	s.fillMarket, s.keepCanceled = false, true
+	s.rejections["LMT"] = 110
+	_, err := b.Buy(marketOrder(long, 1, 110, 90))
+	assert.ErrorIncludesMessage(t, "may still be opened", err)
+	assert.EqualStrings(t, "PreSubmitted", s.last(t, "STP").status)
+	assert.EqualInt(t, 1, len(s.cancelRequests))
+}
+
+func TestBuy_ReportsAPositionThatCannotBeClosed(t *testing.T) {
 	b, s := newTestBroker(t)
 	s.rejections["LMT"] = 110
-	_, err := b.Buy(marketOrder(long, 1, 110, 90)) // the stop loss starts the entry
-	assert.True(t, err != nil)
+	s.onStop = func() { s.rejections["MKT"] = 201 }
+	_, err := b.Buy(marketOrder(long, 1, 110, 90))
+	assert.ErrorIncludesMessage(t, "is open without all of its orders", err)
 	assert.EqualStrings(t, "0 orders, 1 open, 0 closed", counts(b))
-	positions, _ := b.GetOpenPositionsByInstrument("AAPL")
-	assert.NoError(t, b.Sell(positions[0]))
 }
 
 func TestBuy_InvalidOrders(t *testing.T) {
